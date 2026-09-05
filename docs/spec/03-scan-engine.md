@@ -40,8 +40,7 @@ GitHub authentication ≠ repository authorization. A user may be logged in (lay
 
 - `"true"` → `permission = "PUSH"`
 - `"false"` → `permission = "READ"`
-- 404 / timeout in stderr → `permission = "UNKNOWN"`
-- anything else → `permission = "NONE"`
+- any non-zero exit (404, timeout, etc.) → `permission = "UNKNOWN"` (defensive — never `NONE`; 404 no longer blocks the repo)
 
 Only GitHub remotes (`is_github_url`) are checked; other remotes keep `permission = "UNKNOWN"`.
 
@@ -94,7 +93,8 @@ Fills `ScanResult.files` with GitHub-style "committed at" info for the report's 
 |-----------|----------|
 | no remote configured | `NO_REMOTE` |
 | remote configured but unreachable | `AUTH_FAIL` |
-| `permission == "NONE"` | `NO_PERMISSION` |
+| `permission == "NONE"` | `NO_PERMISSION` *(dead — `_permission` never yields `NONE` in 0.1.1; kept for forward-compat)* |
+| `permission == "UNKNOWN"` (404 / timeout / non-GitHub remote) | falls through → `DIVERGED` / `DIRTY` / `READY` (no auth block) |
 | `ahead > 0 and behind > 0` | `DIVERGED` |
 | dirty working tree | `DIRTY` |
 | otherwise | `READY` |
@@ -121,14 +121,16 @@ class ScanResult:
     has_upstream: bool = False
     remote_configured: bool = False
     remote_reachable: bool = False
-    permission: str = "UNKNOWN"          # PUSH | READ | NONE | UNKNOWN
+    permission: str = "UNKNOWN"          # PUSH | READ | UNKNOWN
     secrets: list = []                   # flagged file paths (name or content)
     secret_findings: list = []           # [{file, kind: "name"|"content", patterns?}]
     oversize: list = []                  # [{file, bytes}] over max_file_mb
     large: list = []                     # [{file, bytes}] over warn_file_mb
     files: list = []                     # [{file, committed_at}] report-only (not in to_dict)
     status: str = "READY"                # READY | DIRTY | DIVERGED | AUTH_FAIL |
-                                         # NO_PERMISSION | NO_REMOTE | MISSING | NOT_GIT | QUARANTINED
+                                         # NO_REMOTE | MISSING | NOT_GIT | QUARANTINED
+                                         # (NO_PERMISSION retained in the enum
+                                         #  but never produced since 0.1.1)
 ```
 
 `to_dict()` serializes every field **except `files`** (kept out to avoid journal bloat); each scan is journaled (phase `scan`, outcome `done` or `failed`).
@@ -166,7 +168,7 @@ Called by the sync engine per repo, **in this order** — the first failure bloc
 | 2 | **Size** | `block_on_oversize` and `result.oversize` | `oversize files` |
 | 3 | **Divergence** | `status == "DIVERGED"` | `divergence` |
 | 4 | **Auth (reachability)** | `status == "AUTH_FAIL"` | `remote unreachable` |
-| 5 | **Auth (permission)** | `status == "NO_PERMISSION"` | `no push permission` |
+| 5 | **Auth (permission)** | `status == "NO_PERMISSION"` | `no push permission` — *unreachable since 0.1.1:* `_permission` never yields `NONE`, so this gate never fires |
 | 6 | **Remote** | `status == "NO_REMOTE"` | `no remote configured` |
 | 7 | **State** | `status in (MISSING, NOT_GIT, QUARANTINED)` | `<status>.lower()` |
 

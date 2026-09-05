@@ -6,6 +6,17 @@ item A12).
 
 ---
 
+## v0.1.1
+
+**Bug fixes**
+
+- **Renamed remote repos no longer break sync** — `gh api` 404s are detected and the rename is adopted (origin remote URL + registry entry updated).
+- **Quarantine detection fixed** — a repo deleted on GitHub was missed because `gh api` 404s were not recognized as `Not Found`. Quarantine now fires correctly.
+- **Permission checks are defensive** — `_permission` returns `UNKNOWN` (never `NONE`) on any `gh api` failure, so an ambiguous permission response stops blocking a repo; a genuinely read-only repo surfaces as a `failed` push instead.
+- **Faster shutdown** — the shutdown trigger skips discovery and scanning entirely and quick-pushes straight from the registry within the 30 s budget.
+
+---
+
 ## v1.0.0
 
 **URGithub — the safe, automatic Git repository manager for your local

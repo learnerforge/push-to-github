@@ -38,8 +38,10 @@ sync_repo(scan, entry)
   │     → blocked "missing"
   ├─ validate_result(scan, cfg) fails        (Detail 3 gate order)
   │     → blocked <reason>    (secrets | oversize files | divergence |
-  │                            remote unreachable | no push permission |
-  │                            no remote configured | missing/not_git/quarantined)
+  │                            remote unreachable | no remote configured |
+  │                            missing/not_git/quarantined)
+  │     (no push permission is NOT a blocked reason since 0.1.1 —
+  │      _permission returns UNKNOWN on any gh api failure)
   ├─ scan.dirty AND auto_commit is False
   │     → skipped "dirty, auto_commit off"    (never silently commits)
   └─ otherwise → _perform()
@@ -98,7 +100,7 @@ A registry entry may override the global policy with its own `auto_commit` field
 | Secret files | Blocked (gate 1). | `blocked "secrets"` |
 | Oversized files | Blocked (gate 2). | `blocked "oversize files"` |
 | Remote unreachable | Blocked (gate 4). | `blocked "remote unreachable"` |
-| No push permission | Blocked (gate 5). | `blocked "no push permission"` |
+| No push permission | Not produced in 0.1.1 — `_permission` never returns `NONE`; read-only (`READ`) or failed-checks (`UNKNOWN`) repos are **not** pre-blocked, and a real push failure reports as `failed`. | `failed "<step>: <stderr>"` |
 | No origin remote | Blocked (gate 6). | `blocked "no remote configured"` |
 | Folder missing / not git / quarantined | Blocked (gate 7). | `blocked "missing"` |
 | Fetch / add / commit / push fails | Failed — journaled with the reason. | `failed "<step>: <stderr>"` |

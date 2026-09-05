@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Every trigger enters **one and only one** pipeline. There is never a second implementation of synchronization. Whether the run was started by Windows logon, a timer, a file change, the shutdown event, a launcher `.bat`, or a GUI button, the code path through `runner.run_trigger()` → `_run_pipeline()` is identical.
+Every trigger enters **one and only one** pipeline. There is never a second implementation of synchronization. Whether the run was started by Windows logon, a timer, a file change, the shutdown event, a launcher `.bat`, or a GUI button, the code path through `runner.run_trigger()` → `_run_pipeline()` is identical — with the single documented exception that the **shutdown** trigger skips discovery/scan and goes straight to registry → quick push (so it always honors the 30 s shutdown budget; the engine entry point, gate chain, journaling, and report production are still shared).
 
 ## Triggers (config-driven, combinable)
 
@@ -134,7 +134,7 @@ clean       else
 - **Rule 0 — No registration → no operations.** Only `--setup` / `--setup-all` run first.
 - **Rule 1 — No scan → no sync.** The sync engine only touches `ScanResult`s produced by the current run's scanner. There is no way to call sync without a scan in the same process; `--scan` alone never syncs.
 - **Rule 2 — Every run produces `report.html`.** Success, failure, nothing-changed, and shutdown all produce one (atomic write + archive).
-- **Rule 3 — Trigger type does not matter.** `startup`, `every 3h`, `manual`, `file_change`, and future triggers all call `run_trigger()` → the identical gate chain and pipeline.
+- **Rule 3 — Trigger type does not matter.** `startup`, `every 3h`, `manual`, `file_change`, and future triggers all call `run_trigger()` → the identical gate chain and pipeline. The only permitted deviation is the shutdown exception below (discover/scan skipped), which still shares the entry point, gate chain, journal, and report.
 
 ## Shutdown exceptions (the only permitted deviations)
 

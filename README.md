@@ -46,7 +46,7 @@ It watches your `repos in github` folder, discovers every repository, scans each
 DISCOVER → SCAN → SECURITY → VALIDATE → SYNC → COMMIT → PUSH → JOURNAL → REPORT
 ```
 
-Every trigger — startup, shutdown, a timer, a file change, a button click — enters this **one pipeline**. There is never a second, unsafer path.
+Every trigger — startup, shutdown, a timer, a file change, a button click — enters this **one pipeline**. There is never a second, unsafer path. The single deliberate exception is the **shutdown quick-push**: it skips discovery/scan and pushes existing local commits fast (30 s budget) because Windows shutdown must never be blocked — see the shutdown notes below.
 
 > **The four rules**
 > | Rule | Meaning |
@@ -145,7 +145,7 @@ registration gate → lock (stale after 15 s) → journal run-start → light en
 → DISCOVER   (scan repos in github\, reconcile with `gh repo list`,
               clone missing, adopt renames, staged quarantine)
 → SCAN       (23-point inspection per repo → ScanResult)
-→ VALIDATE   (secrets gate · size gate · divergence gate · auth gate —
+→ VALIDATE   (secrets gate · size gate · divergence gate · reachability gate —
               stop that repo, continue others)
 → SYNC       (fetch → fast-forward-only pull)
 → COMMIT/PUSH (per auto_commit / push policy)
@@ -163,7 +163,7 @@ registration gate → lock (stale after 15 s) → journal run-start → light en
 | File larger than `limits.max_file_mb` | `blocked: oversize files` |
 | Local ahead **and** remote ahead | `blocked: divergence` |
 | Remote unreachable | `blocked: remote unreachable` |
-| No push permission on the repo | `blocked: no push permission` |
+| Repo read-only or permission check fails (`gh api` → `READ` / `UNKNOWN`, e.g. 404) | No auth pre-block (since 0.1.1) — a real push failure reports as `failed` |
 | No `origin` remote | `blocked: no remote configured` |
 | Folder missing / not a git repo / quarantined | `blocked: missing` |
 | Dirty tree + `auto_commit` off | `skipped` (never silently commits) |
@@ -279,7 +279,7 @@ python urgithub.py [options]
 | `manual_scan` / `manual_sync` | Control panel buttons | Interactive → opens the report in the browser |
 | `event_hook` | *(roadmap)* webhook/email | Same entry point |
 
-**Rule 3:** every trigger above runs `runner.run_trigger()`, which executes the identical gate chain and pipeline.
+**Rule 3:** every trigger above runs `runner.run_trigger()`, which executes the identical gate chain and pipeline. The shutdown trigger is the one deliberate exception — it skips discovery/scan and quick-pushes (30 s budget), still through the same entry point and report.
 
 ---
 

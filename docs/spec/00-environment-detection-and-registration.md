@@ -24,11 +24,11 @@ Four independent layers — each is checked separately and **never** assumed fro
 | 1. Git **installed** | Is `git` on `PATH`? | `git --version` | Registration + every run | Wizard "Install Git" button |
 | 2. Git **configured** | Global identity set? | `git config --global user.name` + `user.email` | Registration + drift check each run | Wizard "Configure identity" dialog |
 | 3. GitHub **authenticated** | Logged into GitHub with the `repo` push scope? | `gh auth status` (scopes parsed from `token scopes:` line) + `gh api user` | Registration + every run | Wizard "Authenticate GitHub" button |
-| 4. Repo **authorized** | Permission to push *this specific repo*? | `gh api repos/{owner}/{name} --jq .permissions.push` | Per-repo, during the scan, not registration | Reported `NO_PERMISSION` / `AUTH_FAIL`, retried next run |
+| 4. Repo **authorized** | Permission to push *this specific repo*? | `gh api repos/{owner}/{name} --jq .permissions.push` | Per-repo, during the scan, not registration | `PUSH` / `READ` / `UNKNOWN` (any failure, incl. 404); not auth-blocked since 0.1.1 |
 
 **Rule:** `Git installed` ≠ `Git configured` ≠ `GitHub authenticated` ≠ `repo authorized`.
 
-Layer 4 is what makes URGithub safe: being logged in is not enough — the engine asks GitHub whether the current account may **push** to each repository before it will.
+Layer 4 is part of what makes URGithub safe: being logged in is not enough — the engine asks GitHub whether the current account may **push** to each repository. Since 0.1.1 the answer is informational (`PUSH`/`READ`/`UNKNOWN`) rather than a hard pre-block: ambiguous failures (404 from a rename, timeout, etc.) return `UNKNOWN` and the repo proceeds; a genuinely read-only repo is caught by the failing `git push` itself, not by a gate.
 
 ---
 

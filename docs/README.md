@@ -7,7 +7,7 @@ A universal Git repository operations manager: scans, synchronizes, commits, pus
 - **Rule 0:** No registration → no operations. Only `--setup` / `--setup-all` run first.
 - **Rule 1:** No scan → no sync. The sync engine only touches repos scanned in the current run.
 - **Rule 2:** Every run produces `report.html` — success, failure, and nothing-changed alike.
-- **Rule 3:** Trigger type does not matter — startup, timer, shutdown, file change, manual, and future hooks all enter the same pipeline.
+- **Rule 3:** Trigger type does not matter — startup, timer, shutdown, file change, manual, and future hooks all enter the same pipeline. The one deliberate exception is the **shutdown quick-push**: it skips discovery/scan (registry → quick push → report) so it always finishes inside the 30 s shutdown budget.
 
 ## How the system works — flow diagram
 
@@ -46,7 +46,7 @@ A universal Git repository operations manager: scans, synchronizes, commits, pus
                           └──────────────┬──────────────┘
                                          ▼
                           ┌─────────────────────────────┐
-                          │ 5. SCAN — 20 checks per repo │
+                          │ 5. SCAN — 23 checks per repo │
                           │    → ScanResult[]            │
                           │    git state · branch · HEAD │
                           │    remote · reachable · auth │
@@ -129,7 +129,7 @@ Full layout, config schema and registry schema: [Detail 2](spec/02-base-location
 | [00 — Environment Detection & Registration](spec/00-environment-detection-and-registration.md) | First-launch wizard, four-layer env model, registration gate, light re-check + drift, deleted-repos quarantine workflow |
 | [01 — The Universal Trigger Pipeline](spec/01-universal-trigger-pipeline.md) | `run_trigger()`, gate chain + pipeline, all triggers, hard invariants, shutdown exceptions |
 | [02 — Base Location & Folder Structure](spec/02-base-location-and-folder-structure.md) | `urgithub\` layout, config.json, registry.json, launchers |
-| [03 — The Scan Engine](spec/03-scan-engine.md) | 20-point inspection, `ScanResult`, secrets (name + content), size gates, `validate_result` gate order |
+| [03 — The Scan Engine](spec/03-scan-engine.md) | 23-point inspection, `ScanResult`, secrets (name + content), size gates, `validate_result` gate order |
 | [04 — The Sync / Commit / Push Engine](spec/04-sync-commit-push-engine.md) | safe pull/commit/push flow, decision table, safety rules, shutdown quick-push |
 | [05 — The Report & History System](spec/05-report-and-history-system.md) | report.html (dark theme, cards, timeline, details, live re-scan), atomic write + archive, show rules, JSONL journal, logs |
 
@@ -160,7 +160,7 @@ Full layout, config schema and registry schema: [Detail 2](spec/02-base-location
 | `urgithub_core/wizard.py` | registration wizard (tkinter GUI + console fallback) |
 | `urgithub_core/gui.py` | Control Center GUI (`python urgithub.py`): Dashboard / Repositories / Schedule / Settings / Logs / Help, resident timer, file watcher, streaming logs |
 | `urgithub_core/discovery.py` | registry discovery, adoption, reconciliation, clone, quarantine, rename |
-| `urgithub_core/scan.py` | 20-point inspection + `validate_result` gates |
+| `urgithub_core/scan.py` | 23-point inspection + `validate_result` gates |
 | `urgithub_core/sync.py` | safe pull/commit/push + shutdown quick-push |
 | `urgithub_core/report.py` | report.html (dark theme) + archive + show rules + toasts |
 | `urgithub_core/runner.py` | the universal `run_trigger()` pipeline and gates |

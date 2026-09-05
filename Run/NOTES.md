@@ -78,7 +78,7 @@ Staged flow (see `docs\spec\00-…` for the full detail): FIRST DETECTION → ma
 - Rule 0: No registration → no operations.
 - Rule 1: No scan → no sync.
 - Rule 2: Every run produces `report.html`.
-- Rule 3: Trigger type does not matter — everything enters the same pipeline.
+- Rule 3: Trigger type does not matter — everything enters the same pipeline. Exception: `--shutdown` skips discovery/scan and quick-pushes the registry (30 s budget), because Windows shutdown must never be blocked.
 
 ## 9. Active working files — no other files
 
@@ -111,7 +111,7 @@ urgithub_core\*                   ← the engine package
 
 - **Phase 1 — Registration:** `--setup` GUI wizard (tkinter + console fallback) with the four-layer environment check and one-click fix buttons; `--setup-all` (register → schedule install with UAC-elevated shutdown task → first run → status); full folder structure + `config.json` + locator; Rule 0 gate.
 - **Phase 2 — Discovery & Registry:** `discovery.py` — scans `repos in github\`, reconciles with `gh repo list`, clones missing repos, staged quarantine workflow (`pending` → confirm → `deleted repos\`), rename handling + local-rename adoption; registry statuses `active|missing|LOCAL_MISSING|pending|quarantined|deleted`.
-- **Phase 3 — Scan Engine:** `scan.py` — 20-point inspection → `ScanResult`; secrets by filename patterns **and** content regexes (binary-skip, 1 MB cap, `allow_files`), file-size gate (100 MB block / 50 MB warn), divergence/auth gates; `validate_result` gate order.
+- **Phase 3 — Scan Engine:** `scan.py` — 23-point inspection → `ScanResult`; secrets by filename patterns **and** content regexes (binary-skip, 1 MB cap, `allow_files`), file-size gate (100 MB block / 50 MB warn), divergence/auth gates; `validate_result` gate order.
 - **Phase 4 — Sync/Commit/Push:** `sync.py` — safe pull (`fetch` + `merge --ff-only`), commit per `auto_commit`, push per policy, shutdown quick-push; never force/reset/clean/rebase.
 - **Phase 5 — Report & History:** `report.py` — dark-theme `report.html` (atomic write + archive), 7 stat cards, icon-chip timeline with ↗ links, per-repo detail blocks with A/M/D/R file chips, live All-Repos re-scan (branch + CLEAN/DIRTY/UNINIT), Security & Size + Environment Drift sections; show rules (interactive→browser, background→toast, shutdown→never).
 - **Phase 6 — Triggers / Tray / Installer:** `scheduler.py` (Task Scheduler: logon startup, repeating every-hours/minutes or at-time, EventID-1074 shutdown task via XML; launcher deployment; `compute_next_runs`), `watch.py` (debounced file-change watcher ignoring `.git`), `tray.py` (control panel + resident timer + watcher thread), CLI `--config`, `--run`, `--schedule install|uninstall|status`, `--watch`, `--tray`, `--forget`, `--prune`. Every trigger enters the one universal pipeline — Rule 3.

@@ -43,9 +43,10 @@ License badge.
 
 ### A5. Commit the code to GitHub
 
-The source lives in `E:\Project-1` and is not yet a git repo. `git init`,
-add the tree (respecting `.gitignore`), commit, and push to the renamed repo.
-Then confirm `python urgithub.py --version` runs from a fresh clone.
+The source lives in `E:\GitHub Projects\push-to-github` and is already a git
+repo (branch `main`, current version `0.1.1`). The tree is committed and pushes
+to the renamed repo. Confirm `python urgithub.py --version` runs from a fresh
+clone.
 
 ---
 
@@ -54,6 +55,7 @@ Then confirm `python urgithub.py --version` runs from a fresh clone.
 ### B1. Move the test suites into the repo
 
 The suites live today in `C:\Users\bakke\AppData\Local\Temp\opencode\`
+(currently the canonical location — no `tests/` dir exists in the repo yet)
 (~114 checks across 5 files):
 
 - `test_bootstrap.py` (19) — first-run clone-all, fork filtering, fallback
@@ -63,8 +65,9 @@ The suites live today in `C:\Users\bakke\AppData\Local\Temp\opencode\`
 - `test_quarantine_path.py` — quarantine move / keep / decline paths
 
 Create `tests/` in the repo, port the files (they already `sys.path.insert`
-`E:\Project-1` — change that to the repo root), and add `tests/run_tests.py`
-that discovers and runs every suite, exiting non-zero on any failure.
+`E:\Project-1` — change that to `E:\GitHub Projects\push-to-github`), and add
+`tests/run_tests.py` that discovers and runs every suite, exiting non-zero on
+any failure.
 
 ### B2. CI workflows
 

@@ -168,8 +168,8 @@ class SyncEngine:
         fetch = gitops.run_git(["fetch", "origin"], cwd=path, timeout=self.push_timeout)
         if fetch.returncode != 0:
             result.action = "failed"
-            result.reason = "fetch failed: " + (fetch.stderr or "").strip()[:100]
-            self._j("sync", "failed", {"action": "fetch", "error": result.reason}, repo=scan.repo)
+            result.reason = f"fetch failed (Git exit code {fetch.returncode})"
+            self._j("sync", "failed", {"action": "fetch", "exit_code": fetch.returncode}, repo=scan.repo)
             return result
 
         upstream_ref_after = gitops.run_git(
@@ -201,7 +201,7 @@ class SyncEngine:
         if ff.returncode != 0:
             result.action = "blocked"
             result.reason = "divergence (fast-forward failed)"
-            self._j("sync", "blocked", {"action": "pull", "error": (ff.stderr or "").strip()[:120]}, repo=scan.repo)
+            self._j("sync", "blocked", {"action": "pull", "exit_code": ff.returncode}, repo=scan.repo)
             return result
 
         head_after_merge = gitops.run_git(["rev-parse", "HEAD"], cwd=path, timeout=15)

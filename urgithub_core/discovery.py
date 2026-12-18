@@ -113,7 +113,7 @@ class Discovery:
         if result.returncode != 0:
             self.log.warning(
                 "Could not list GitHub repos (%s) — reconciliation skipped",
-                (result.stderr or "").strip()[:80],
+                f"exit code {result.returncode}",
             )
             return {}
         try:
@@ -293,7 +293,7 @@ class Discovery:
             self.log.debug(
                 "[%s] gh api check failed (%s) — treated as connection failure, not deletion",
                 name,
-                (result.stderr or "").strip()[:80],
+                f"exit code {result.returncode}",
             )
 
     def _deletion_hit(self, name, entry, local_path):
@@ -394,11 +394,12 @@ class Discovery:
         if set_remote.returncode != 0:
             self.log.warning(
                 "[%s] could not update origin remote to %s (%s)",
-                new_name, new_url, (set_remote.stderr or "").strip()[:80],
+                new_name, new_url, f"exit code {set_remote.returncode}",
             )
         entry["url"] = new_url.removesuffix(".git")
         self.registry.remove(old_name)
         entry["path"] = str(target)
+        entry["url"] = safe_url.removesuffix(".git")
         entry["status"] = "active"
         self.registry.set(new_name, entry)
         self.event("renamed", new_name, renamed_from=old_name)
@@ -483,8 +484,9 @@ class Discovery:
         except (OSError, ValueError):
             self.log.error("[%s] clone refused: target is outside managed workspace", name)
             return
-        self.log.info("[%s] cloning missing repo from %s", name, url)
-        self._j("clone", "started", {"url": url}, repo=name)
+        safe_url = gitops.sanitize_remote_url(url)
+        self.log.info("[%s] cloning missing repo from %s", name, safe_url)
+        self._j("clone", "started", {"url": safe_url}, repo=name)
         if self.owner:
             result = gitops.run_gh(["repo", "clone", f"{self.owner}/{name}", str(target)], timeout=180)
             if result.returncode != 0:
@@ -493,9 +495,9 @@ class Discovery:
             result = gitops.run_git(["clone", url, str(target)], timeout=180)
         if result.returncode != 0:
             self.log.warning(
-                "[%s] clone failed (%s)", name, (result.stderr or "").strip()[:80]
+                "[%s] clone failed (exit code %s)", name, result.returncode
             )
-            self._j("clone", "failed", {"error": (result.stderr or "").strip()[:120]}, repo=name)
+            self._j("clone", "failed", {"exit_code": result.returncode}, repo=name)
             return
         entry["path"] = str(target)
         entry["status"] = "active"

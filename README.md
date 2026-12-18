@@ -390,7 +390,7 @@ python urgithub.py --schedule uninstall # remove all URGithub tasks
 
 ## Control panel & file watcher
 
-- `python urgithub.py` (no arguments) — the **Control Center**: Dashboard / Repositories / Schedule / Settings / Logs / Help, with **Scan now** / **Sync now**, schedule status, a resident timer and a streaming log. Everything runs in background threads so the UI never freezes.
+- `python urgithub.py` (no arguments) — the **Control Center**: Dashboard / Repositories / Schedule / Settings / Logs / Help, with **Scan now** / **Sync now**, schedule status, a resident timer and a streaming log. Long-running actions are dispatched to background workers; interactive responsiveness and visual behavior still require desktop testing.
 - `python urgithub.py --watch` — polls `repos in github\` every 10 s, waits 30 s of quiet (debounce), then fires the `file_change` trigger. `.git` internals are ignored so git bookkeeping never triggers spurious runs.
 
 ---

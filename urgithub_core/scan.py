@@ -795,7 +795,7 @@ def validate_result(result, cfg):
             return False, "oversize files"
         if any(item.get("kind") == "oversize" for item in result.history_findings):
             return False, "oversize files in outgoing commit history"
-    if result.branch == "(detached)" or not result.branch:
+    if result.branch == "(detached)":
         return False, "detached HEAD cannot be synchronized automatically"
     if result.has_upstream and result.upstream_ref != f"origin/{result.branch}":
         return False, "upstream must match origin and the current branch"

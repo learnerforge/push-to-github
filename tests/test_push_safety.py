@@ -17,7 +17,7 @@ class PushSafetyGateTests(unittest.TestCase):
             trigger="manual_sync",
         )
 
-    def test_outgoing_commits_are_blocked_until_history_validation_exists(self):
+    def test_incomplete_history_scan_is_blocked(self):
         with tempfile.TemporaryDirectory() as temp:
             engine = self.make_engine()
             scan = ScanResult(
@@ -25,12 +25,13 @@ class PushSafetyGateTests(unittest.TestCase):
                 branch="main",
                 head_sha="a" * 40,
                 ahead=1,
-                status="READY",
+                history_scan_complete=False,
+                status="INCOMPLETE",
             )
             with patch.object(engine, "_perform") as perform:
                 result = engine.sync_repo(scan, {"path": temp, "auto_commit": False})
             self.assertEqual(result.action, "blocked")
-            self.assertIn("history validation", result.reason)
+            self.assertIn("incomplete", result.reason)
             perform.assert_not_called()
 
     def test_auto_commit_is_blocked_until_staged_content_validation_exists(self):

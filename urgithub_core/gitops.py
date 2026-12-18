@@ -108,7 +108,7 @@ def sanitize_remote_url(url):
         host = parsed.hostname or ""
         if parsed.port:
             host = f"{host}:{parsed.port}"
-        return urlunsplit((parsed.scheme, host, parsed.path, parsed.query, parsed.fragment))
+        return urlunsplit((parsed.scheme, host, parsed.path, "", ""))
     if "@" in value and ":" in value:
         return value.split("@", 1)[1]
     return value
@@ -121,4 +121,6 @@ def is_github_url(url):
     if value.startswith("git@") and ":" in value:
         host = value.split("@", 1)[1].split(":", 1)[0]
         return host.lower() == "github.com"
+    if value.lower().startswith("github.com:"):
+        return True
     return False

@@ -221,7 +221,7 @@ class Scanner:
         result = self._inspect(name, path)
         self._j(
             "scan",
-            "done" if result.status != "NOT_GIT" and result.scan_complete else "incomplete",
+            "done" if result.status != "NOT_GIT" and result.scan_complete and result.history_scan_complete else "incomplete",
             result.to_dict(),
             repo=name,
         )
@@ -252,7 +252,7 @@ class Scanner:
         remote = gitops.run_git(["remote", "get-url", "origin"], cwd=path, timeout=15)
         r.remote_configured = remote.returncode == 0
         url = remote.stdout.strip() if r.remote_configured else ""
-        r.remote_url = url
+        r.remote_url = gitops.sanitize_remote_url(url)
 
         if r.remote_configured:
             ls = gitops.run_git(["ls-remote", "--heads", "origin"], cwd=path, timeout=20)
@@ -642,14 +642,22 @@ def validate_result(result, cfg):
     """Fail-closed security, completeness, size, divergence and remote gates."""
     if not result.scan_complete or not result.history_scan_complete:
         return False, "security scan incomplete"
-    if result.history_findings:
-        return False, "outgoing commit history contains security or size findings"
     security = cfg.get("security", {})
-    if security.get("block_on_secrets", True) and result.secrets:
-        return False, "secrets"
     limits = cfg.get("limits", {})
-    if limits.get("block_on_oversize", True) and result.oversize:
-        return False, "oversize files"
+    if security.get("block_on_secrets", True):
+        if result.secrets:
+            return False, "secrets"
+        if any(item.get("kind") in ("name", "content") for item in result.history_findings):
+            return False, "secrets in outgoing commit history"
+    if limits.get("block_on_oversize", True):
+        if result.oversize:
+            return False, "oversize files"
+        if any(item.get("kind") == "oversize" for item in result.history_findings):
+            return False, "oversize files in outgoing commit history"
+    if result.has_upstream and result.ahead > 0 and not result.upstream_sha:
+        return False, "outgoing history has no verified upstream"
+    if gitops.is_github_url(result.remote_url) and result.permission != "PUSH":
+        return False, "GitHub push permission is not confirmed"
     if result.status == "DIVERGED":
         return False, "divergence"
     if result.status == "AUTH_FAIL":

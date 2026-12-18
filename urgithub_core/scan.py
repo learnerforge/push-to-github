@@ -1,5 +1,6 @@
 import fnmatch
 import re
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from .journal import utcnow
 
 MAX_CANDIDATE_FILES = 20000
 MAX_HISTORY_COMMITS = 2000
+MAX_OUTGOING_HISTORY_SECONDS = 120
 
 
 @dataclass
@@ -494,13 +496,26 @@ class Scanner:
         max_total_bytes = 64 * 1024 * 1024
         max_file_bytes = self.max_file_bytes
         byte_cap = max(1, self.max_scan_bytes)
+        deadline = time.monotonic() + MAX_OUTGOING_HISTORY_SECONDS
 
-        commits = gitops.run_git(
+        def history_git(args, timeout=30, max_output_bytes=None):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            kwargs = {"cwd": path, "timeout": min(float(timeout), remaining)}
+            if max_output_bytes is not None:
+                kwargs["max_output_bytes"] = max_output_bytes
+            return gitops.run_git(args, **kwargs)
+
+        commits = history_git(
             ["rev-list", "--reverse", f"--max-count={max_commits + 1}",
              f"{upstream_sha}..{head_sha}"],
-            cwd=path,
             timeout=30,
         )
+        if commits is None:
+            result.history_scan_complete = False
+            result.history_warnings.append("outgoing history exceeded time budget")
+            return
         if commits.returncode != 0 or commits.stdout_truncated:
             result.history_scan_complete = False
             result.history_warnings.append("outgoing commit list could not be read completely")
@@ -513,12 +528,15 @@ class Scanner:
             return
 
         for commit_id in commit_ids:
-            changed = gitops.run_git(
+            changed = history_git(
                 ["diff-tree", "--root", "--no-commit-id", "--name-status",
                  "-r", "-m", "-z", commit_id],
-                cwd=path,
                 timeout=30,
             )
+            if changed is None:
+                result.history_scan_complete = False
+                result.history_warnings.append("outgoing history exceeded time budget")
+                return
             if changed.returncode != 0 or changed.stdout_truncated:
                 result.history_scan_complete = False
                 result.history_warnings.append("outgoing commit file list was incomplete")
@@ -572,7 +590,11 @@ class Scanner:
                     continue
 
                 object_spec = f"{commit_id}:{relative}"
-                kind = gitops.run_git(["cat-file", "-t", object_spec], cwd=path, timeout=15)
+                kind = history_git(["cat-file", "-t", object_spec], timeout=15)
+                if kind is None:
+                    result.history_scan_complete = False
+                    result.history_warnings.append("outgoing history exceeded time budget")
+                    return
                 if kind.returncode != 0:
                     result.history_scan_complete = False
                     result.history_warnings.append("outgoing blob type could not be verified")
@@ -582,7 +604,11 @@ class Scanner:
                     result.history_warnings.append("submodule or non-blob content requires manual review")
                     return
 
-                size_result = gitops.run_git(["cat-file", "-s", object_spec], cwd=path, timeout=15)
+                size_result = history_git(["cat-file", "-s", object_spec], timeout=15)
+                if size_result is None:
+                    result.history_scan_complete = False
+                    result.history_warnings.append("outgoing history exceeded time budget")
+                    return
                 if size_result.returncode != 0:
                     result.history_scan_complete = False
                     result.history_warnings.append("outgoing blob size could not be verified")
@@ -616,12 +642,15 @@ class Scanner:
                     result.history_warnings.append("outgoing history exceeded total byte scan budget")
                     return
 
-                blob = gitops.run_git(
+                blob = history_git(
                     ["cat-file", "blob", object_spec],
-                    cwd=path,
                     timeout=20,
                     max_output_bytes=byte_cap + 1,
                 )
+                if blob is None:
+                    result.history_scan_complete = False
+                    result.history_warnings.append("outgoing history exceeded time budget")
+                    return
                 if blob.returncode != 0 or blob.stdout_truncated:
                     result.history_scan_complete = False
                     result.history_warnings.append("outgoing blob content could not be read completely")

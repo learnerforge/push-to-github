@@ -34,6 +34,26 @@ class LogicRegressionTests(unittest.TestCase):
         result = ScanResult("demo", scan_complete=True, history_scan_complete=True, status="READY")
         self.assertEqual(runner._scan_outcome([result]), "ok")
 
+    def test_outgoing_history_wall_clock_budget_fails_closed(self):
+        cfg = {
+            "security": {
+                "patterns": [],
+                "content_patterns": ["SECRET_VALUE"],
+                "allow_files": [],
+                "max_scan_bytes": 4096,
+                "max_total_scan_bytes": 8192,
+            },
+            "limits": {"max_file_mb": 1, "warn_file_mb": 1},
+        }
+        scanner = Scanner(cfg, journal=Mock(), log=Mock(), run_id="test", trigger="test")
+        result = ScanResult("demo")
+        with patch("urgithub_core.scan.time.monotonic", side_effect=[0.0, 121.0]), \
+             patch("urgithub_core.scan.gitops.run_git") as run_git:
+            scanner._scan_outgoing_history(Path("."), "a" * 40, "b" * 40, result)
+        self.assertFalse(result.history_scan_complete)
+        self.assertIn("time budget", result.history_warnings[0])
+        run_git.assert_not_called()
+
     def test_pipeline_failure_returns_nonzero_exit_code(self):
         cfg = SimpleNamespace(
             registered=True,

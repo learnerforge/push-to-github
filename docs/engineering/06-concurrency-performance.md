@@ -33,7 +33,7 @@ Initial conservative targets (to be validated on representative hardware; these 
 | Per-file scan time | bounded; avoid untrusted regex execution |
 | Git/GH subprocess timeout | explicit per operation |
 | Captured subprocess output | 4 MiB per stdout/stderr stream; truncation fails the command |
-| File-history walk | bounded commit count and output |
+| Outgoing-history scan | 1,000 commits / 5,000 changed blobs / 64 MiB blob bytes / 120 s wall-clock budget |
 | GUI worker count | existing worker strategy; per-repo parallel mutation is not enabled |
 | GUI event queue | 1,000 queued events; at most 100 handled per 100 ms pump |
 | Journal tail read | 128 KiB / 1,000 lines |

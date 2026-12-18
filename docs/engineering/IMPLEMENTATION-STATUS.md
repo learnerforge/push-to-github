@@ -1,6 +1,6 @@
 # Implementation Status — 18 December 2026
 
-**Code commit tested:** 06ffe17d61174f9f3d1f813d391422786de33fbb  
+**Current code commit:** a6ac8c9f120f04822e2df7358fbab9840b8ae35a  
 **Branch:** main  
 **Release status:** development; not production-ready
 
@@ -8,7 +8,7 @@ This is the authoritative status of the current implementation. Older specificat
 
 ## Verification evidence
 
-For commit 06ffe17d61174f9f3d1f813d391422786de33fbb:
+The last fully verified baseline commit was 06ffe17d61174f9f3d1f813d391422786de33fbb. For that commit:
 
 | Check | Result |
 |---|---|
@@ -20,7 +20,7 @@ For commit 06ffe17d61174f9f3d1f813d391422786de33fbb:
 
 The Python workflow runs compileall and unittest discovery across a 15-job OS/Python matrix. GitHub Actions checkout v7 and setup-python v7 are used. Integration tests create temporary local Git repositories and bare remotes; they never push to a real user repository.
 
-These results verify the tested core paths on the listed CI runners. They do not verify an interactive GUI session, a packaged installer, real user repositories, long-duration performance, or every Windows Task Scheduler configuration.
+For current HEAD a6ac8c9f120f04822e2df7358fbab9840b8ae35a, Gitleaks passed; CodeQL and the Python matrix were queued/in progress when this status was last checked. Do not treat the current HEAD as fully verified until all 15 Python jobs and both security workflows complete successfully. The tests do not verify an interactive GUI session, a packaged installer, real user repositories, long-duration performance, or every Windows Task Scheduler configuration.
 
 ## Implemented safeguards
 

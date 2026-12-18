@@ -5,6 +5,7 @@ All notable user-visible changes are recorded here. The project is not yet at a 
 ## Unreleased — 18 December 2026
 
 ### Safety and correctness
+- Fixed repository rename handling to remove the undefined URL variable and strip embedded credentials/query tokens before updating the Git origin and registry.
 - Replaced age-based lock stealing with OS-managed advisory locking on POSIX and Windows.
 - Disabled shutdown-triggered pushes; the installer removes legacy shutdown tasks and the manual trigger performs a safe skip.
 - Blocked dirty-worktree auto-commit and push-all-branches until exact staged-index/per-branch validation is implemented.

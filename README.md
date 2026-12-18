@@ -395,13 +395,19 @@ python urgithub.py --schedule uninstall # remove all URGithub tasks
 
 ---
 
-## Performance
+## Performance and resource limits
 
-Measured on a real 12-repository account (one repo with **3,608 tracked files**):
+The following are explicit safety caps, not total-process RAM targets or performance guarantees:
 
-- Full manual scan of all 12 repos: **~42 seconds**.
-- Per-file last-commit history is a **single `git log` walk** per repo (~230 KB for the 3,600-file repo) — not one process per file.
-- Idempotent: a second run with nothing to do clones nothing and pushes nothing.
+- Content scan: **1 MiB per file** and **64 MiB total per repository** by default.
+- Candidate enumeration: **20,000 paths** per repository.
+- Outgoing history: **1,000 commits**, **5,000 changed blobs**, **64 MiB** total blob content and a wall-clock budget.
+- Captured Git/GitHub output: **4 MiB per stream** in memory.
+- Journal tail: **128 KiB / 1,000 lines**; UI event queue: **1,000 events**.
+- Watcher snapshot: **10,000 files**, **50,000 directories**, depth **16**.
+- Persistent state: **1 MiB config** and **8 MiB registry**.
+
+A historical measurement on one 12-repository account reported approximately 42 seconds for a full scan (including a repository with 3,608 tracked files). It is not a reproducible benchmark and should not be used as a performance guarantee. A controlled RSS/CPU/I/O benchmark suite remains outstanding.
 
 ---
 

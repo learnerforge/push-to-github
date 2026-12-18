@@ -34,6 +34,25 @@ class PersistenceRecoveryTests(unittest.TestCase):
             self.assertEqual(len(backups), 1)
             self.assertEqual(backups[0].read_text(encoding="utf-8"), original)
 
+    def test_legacy_shutdown_quick_push_setting_is_migrated_off(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            base = root / "base"
+            config_path = Paths(base).config
+            config_path.parent.mkdir(parents=True)
+            config_path.write_text(
+                json.dumps({"registered": True, "shutdown": {"quick_push": True}}),
+                encoding="utf-8",
+            )
+            locator = root / "base.txt"
+            locator.write_text(str(base), encoding="utf-8")
+
+            with patch("urgithub_core.config.LOCATOR_FILE", locator):
+                cfg = Config.load()
+
+            self.assertFalse(cfg.get("shutdown")["quick_push"])
+            self.assertTrue(cfg.registered)
+
     def test_non_object_config_is_not_treated_as_defaults(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

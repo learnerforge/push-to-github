@@ -71,7 +71,7 @@ DEFAULTS = {
     },
     "shutdown": {
         "enabled": True,
-        "quick_push": True,
+        "quick_push": False,
         "timeout_seconds": 30,
         "open_report": False,
     },
@@ -189,6 +189,10 @@ class Config:
             raw = json.loads(cfg_path.read_text(encoding="utf-8"))
             if not isinstance(raw, dict):
                 raise ValueError("configuration root must be a JSON object")
+            shutdown = raw.get("shutdown")
+            if isinstance(shutdown, dict) and shutdown.get("quick_push"):
+                raw = copy.deepcopy(raw)
+                raw["shutdown"]["quick_push"] = False
         except (json.JSONDecodeError, OSError, ValueError) as exc:
             backup = _backup_corrupt(cfg_path)
             cfg = cls({}, base_location=base)

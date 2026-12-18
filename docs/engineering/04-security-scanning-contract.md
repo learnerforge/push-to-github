@@ -40,8 +40,10 @@ Filename patterns may use glob matching against repository-relative POSIX paths 
 
 ## 5. Content patterns
 
-- Compile configured patterns at config validation time.
-- Invalid patterns must produce a configuration warning/error, not silently disappear.
+- Compile configured patterns at scanner initialization.
+- Reject patterns longer than 512 characters, backreferences, lookarounds, quantified groups containing alternation/quantifiers, repeated broad wildcards and extreme numeric quantifiers.
+- Invalid or rejected patterns make the scan incomplete and block automated push; they are not silently ignored.
+- This is a conservative heuristic, not a formal regex sandbox or a hard execution-time timeout.
 - Match only bounded byte buffers.
 - Do not persist matched text or capture groups that may contain credentials.
 - Store rule identifier, file path, finding category and line number only when line calculation is safe.

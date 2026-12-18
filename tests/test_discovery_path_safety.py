@@ -61,6 +61,12 @@ class DiscoveryPathSafetyTests(unittest.TestCase):
             self.assertFalse((deleted / "demo").exists())
             discovery.event.assert_called_once()
 
+    def test_repository_name_validation_rejects_path_traversal(self):
+        self.assertTrue(Discovery._safe_repo_name("valid-repo_1.0"))
+        self.assertFalse(Discovery._safe_repo_name("../outside"))
+        self.assertFalse(Discovery._safe_repo_name("nested/repo"))
+        self.assertFalse(Discovery._safe_repo_name(".."))
+
 
 if __name__ == "__main__":
     unittest.main()

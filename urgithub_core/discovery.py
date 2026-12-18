@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -216,6 +217,15 @@ class Discovery:
 
     # -- GitHub reconciliation ------------------------------------------
 
+    @staticmethod
+    def _safe_repo_name(name):
+        """Accept only a single safe GitHub-style repository name segment."""
+        return (
+            isinstance(name, str)
+            and re.fullmatch(r"[A-Za-z0-9._-]{1,100}", name) is not None
+            and name not in (".", "..")
+        )
+
     def _is_managed_repo_path(self, path):
         """Confirm a registry path is a real worktree root inside our workspace."""
         candidate = Path(path)
@@ -327,6 +337,10 @@ class Discovery:
         self._quarantine(name, entry, local_path)
 
     def _quarantine(self, name, entry, local_path):
+        if not self._safe_repo_name(name):
+            self.log.error("[%s] quarantine refused: invalid repository name", name)
+            self.event("fail", str(name), reason="invalid repository name")
+            return
         if not self._is_managed_repo_path(local_path):
             self.log.error(
                 "[%s] quarantine refused: path is outside the managed workspace or is not a worktree root",
@@ -354,6 +368,13 @@ class Discovery:
         self._j("quarantine", "moved", {"to": str(dest)}, repo=name)
 
     def _rename_repo(self, old_name, new_name, entry, local_path):
+        if not self._safe_repo_name(old_name) or not self._safe_repo_name(new_name):
+            self.log.error("[%s] rename refused: invalid repository name", old_name)
+            self.event("fail", str(old_name), reason="invalid repository name")
+            return
+        if not self._is_managed_repo_path(local_path):
+            self.log.error("[%s] rename refused: repository path identity check failed", old_name)
+            return
         target = self.paths.repos / new_name
         if target.exists():
             self.log.warning("[%s] target %s already exists — skipping rename", old_name, new_name)
@@ -401,6 +422,9 @@ class Discovery:
             return
         skip_forks = bool(self.cfg.get("skip_forks", False))
         for name in sorted(self.github_names):
+            if not self._safe_repo_name(name):
+                self.log.error("[%s] remote repository name is invalid; skipped", name)
+                continue
             if self.registry.get(name) is not None:
                 continue
             if skip_forks and name in self.github_fork_names:
@@ -431,6 +455,9 @@ class Discovery:
         for name, entry in list(self.registry.data.items()):
             if entry.get("status") not in ("missing", "LOCAL_MISSING"):
                 continue
+            if not self._safe_repo_name(name):
+                self.log.error("[%s] clone skipped: invalid repository name", name)
+                continue
             url = entry.get("url") or self.github_urls.get(name) or self._github_url(name)
             if not url:
                 continue
@@ -448,6 +475,14 @@ class Discovery:
         return f"https://github.com/{self.owner}/{name}.git"
 
     def _clone(self, name, url, target, entry):
+        if not self._safe_repo_name(name):
+            self.log.error("[%s] clone refused: invalid repository name", name)
+            return
+        try:
+            Path(target).resolve().parent.relative_to(self.paths.repos.resolve())
+        except (OSError, ValueError):
+            self.log.error("[%s] clone refused: target is outside managed workspace", name)
+            return
         self.log.info("[%s] cloning missing repo from %s", name, url)
         self._j("clone", "started", {"url": url}, repo=name)
         if self.owner:

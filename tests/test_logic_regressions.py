@@ -153,6 +153,42 @@ class LogicRegressionTests(unittest.TestCase):
             result = engine._push(Path("."), "b" * 40, "main")
         self.assertIn("uncertain", result)
 
+    def test_head_change_at_final_gate_blocks_before_push(self):
+        from urgithub_core.sync import SyncEngine
+
+        engine = SyncEngine(
+            cfg={"push": {"timeout_seconds": 1}},
+            journal=Mock(), log=Mock(), run_id="test", trigger="test",
+        )
+        sha = "a" * 40
+        upstream = "b" * 40
+        ok = lambda value="": SimpleNamespace(
+            returncode=0, stdout=value, stderr="", stdout_truncated=False
+        )
+        changed = "c" * 40
+        with patch("urgithub_core.sync.gitops.run_git", side_effect=[
+            ok(sha), ok("main"), ok("https://github.com/example/repo.git"), ok(""),
+            ok(""), ok(upstream), ok(""),
+            ok(sha), ok("main"), ok(""),
+            ok("0 1"),
+            ok(changed), ok("main"), ok("https://github.com/example/repo.git"),
+            ok(""), ok(upstream),
+        ]):
+            with patch.object(engine, "_push") as push:
+                result = engine._perform(
+                    Path("."),
+                    ScanResult(
+                        "demo", branch="main", head_sha=sha,
+                        remote_url="https://github.com/example/repo.git",
+                        upstream_sha=upstream, has_upstream=True,
+                        ahead=1, behind=0, status="READY",
+                    ),
+                    False,
+                )
+        self.assertEqual(result.action, "blocked")
+        self.assertIn("immediately before push", result.reason)
+        push.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

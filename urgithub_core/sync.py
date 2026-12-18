@@ -84,9 +84,18 @@ class SyncEngine:
             return SyncResult(scan.repo, action="blocked", reason=reason)
 
         auto_commit = bool((entry or {}).get("auto_commit", self.commit_policy.get("auto_commit", False)))
-        if scan.dirty and not auto_commit:
-            self._j("sync", "skipped", {"action": "working-tree changes, auto_commit off"}, repo=scan.repo)
-            return SyncResult(scan.repo, action="skipped", reason="dirty, auto_commit off")
+        if scan.dirty and auto_commit:
+            reason = "automatic commit blocked: staged-content validation is not implemented"
+            self._j("sync", "blocked", {"reason": reason}, repo=scan.repo)
+            return SyncResult(scan.repo, action="blocked", reason=reason)
+        if scan.dirty:
+            reason = "dirty, auto_commit off"
+            self._j("sync", "skipped", {"reason": reason}, repo=scan.repo)
+            return SyncResult(scan.repo, action="skipped", reason=reason)
+        if scan.ahead > 0:
+            reason = "outgoing commits blocked: full commit-history validation is not implemented"
+            self._j("sync", "blocked", {"reason": reason, "ahead": scan.ahead}, repo=scan.repo)
+            return SyncResult(scan.repo, action="blocked", reason=reason)
 
         return self._perform(path, scan, auto_commit)
 

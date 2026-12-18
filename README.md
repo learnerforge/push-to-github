@@ -5,20 +5,17 @@
   </div>
 </div>
 
-### The safe, automatic Git repository manager for your local machine.
+### A lightweight, security-first Git repository manager for your local machine.
 
-Automatically **discover, scan, synchronize, commit, push, verify and monitor** all your Git repositories — with safety gates and a complete HTML activity report after every run.
+URGithub **discovers and scans local repositories, synchronizes clean repositories, and pushes only validated commit SHAs** to their configured remotes. It records each run and produces an HTML activity report.
 
-No cloud. No daemon installs. No third-party Python dependencies. Nothing destructive ever happens.
+No cloud service. No third-party Python runtime dependencies. Dirty-worktree auto-commit, push-all-branches and shutdown-triggered pushing are deliberately disabled until their validation paths are complete.
 
-<!--
-  BADGES — add after the CI/security workflows are live (docs/URGITHUB-TASKS.md, item A5):
-  ![CI](https://img.shields.io/github/actions/workflow/status/learnerforge/urgithub/tests.yml?label=CI)
-  ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)
-  ![License](https://img.shields.io/github/license/learnerforge/urgithub)
-  ![Security](https://img.shields.io/badge/security-gated-green)
-  ![Release](https://img.shields.io/github/v/release/learnerforge/urgithub)
--->
+[![Python tests](https://github.com/learnerforge/push-to-github/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/learnerforge/push-to-github/actions/workflows/tests.yml)
+[![CodeQL](https://github.com/learnerforge/push-to-github/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/learnerforge/push-to-github/actions/workflows/codeql.yml)
+[![Secret Scan](https://github.com/learnerforge/push-to-github/actions/workflows/secret-scan.yml/badge.svg?branch=main)](https://github.com/learnerforge/push-to-github/actions/workflows/secret-scan.yml)
+![Python](https://img.shields.io/badge/Python-3.11%E2%80%933.15-blue)
+[![License](https://img.shields.io/github/license/learnerforge/push-to-github)](LICENSE)
 
 </div>
 
@@ -40,13 +37,13 @@ URGithub exists to make that entire category of work **automatic and safe** — 
 
 **URGithub is the safety layer between your filesystem and GitHub.**
 
-It watches your `repos in github` folder, discovers every repository, scans each one through a **23-point inspection**, blocks anything unsafe, synchronizes the rest, and writes a human-readable HTML report of everything that happened.
+It monitors your `repos in github` workspace with bounded polling, discovers repositories, performs a **23-point inspection**, blocks incomplete or unsafe scans, synchronizes eligible repositories, and writes a human-readable HTML report.
 
 ```
 DISCOVER → SCAN → SECURITY → VALIDATE → SYNC → COMMIT → PUSH → JOURNAL → REPORT
 ```
 
-Every trigger — startup, shutdown, a timer, a file change, a button click — enters this **one pipeline**. There is never a second, unsafer path. The single deliberate exception is the **shutdown quick-push**: it skips discovery/scan and pushes existing local commits fast (30 s budget) because Windows shutdown must never be blocked — see the shutdown notes below.
+Startup, scheduled, file-change and manual triggers enter the shared runner and safety gates. The shutdown trigger is intentionally a safe skip: it performs no repository operation. Normal pushes require a complete working-tree and outgoing-history scan, exact-SHA push refspecs, state revalidation and remote-ref verification.
 
 > **The four rules**
 > | Rule | Meaning |
@@ -132,7 +129,7 @@ python urgithub.py
 | ⟳ **Automatic sync** | Fetch → fast-forward-only pull → commit (per policy) → push. Safe by construction: never `reset`, `--force`, `rebase` or `clean`. |
 | ⇉ **Divergence protection** | If the local and remote histories diverged, the repo is **blocked** instead of clobbered. You review, you decide. |
 | ▤ **HTML reports** | A dark, GitHub-themed activity report after **every** run — cards, timeline, per-repo details, and per-file last-commit dates. |
-| ◷ **Startup / shutdown / scheduled** | Windows Task Scheduler runs it at logon, on a repeating timer, and quick-pushes before shutdown. |
+| ◷ **Startup / scheduled** | Windows Task Scheduler runs it at logon and on a repeating timer. Shutdown-triggered pushing is disabled. |
 | ✎ **File-change triggering** | A debounced watcher fires a full run when your repos folder changes — edit, save, done. |
 | ▣ **Repository quarantine** | Repos confirmed deleted on GitHub are moved to `deleted repos\` — never silently deleted, and only with your confirmation. |
 | ◈ **No third-party deps** | Pure Python standard library. No `pip install`, no build step, no daemon. |
@@ -148,7 +145,7 @@ registration gate → lock (stale after 15 s) → journal run-start → light en
 → VALIDATE   (secrets gate · size gate · divergence gate · reachability gate —
               stop that repo, continue others)
 → SYNC       (fetch → fast-forward-only pull)
-→ COMMIT/PUSH (per auto_commit / push policy)
+→ PUSH       (only validated full SHA; dirty auto-commit is blocked)
 → JOURNAL    (every action with before/after SHAs)
 → REPORT     (report.html, atomic write + archive — Rule 2)
 → SHOW       (interactive → browser · background → toast · shutdown → never)
@@ -167,6 +164,7 @@ registration gate → lock (stale after 15 s) → journal run-start → light en
 | No `origin` remote | `blocked: no remote configured` |
 | Folder missing / not a git repo / quarantined | `blocked: missing` |
 | Dirty tree + `auto_commit` off | `skipped` (never silently commits) |
+| Dirty tree + `auto_commit` on | `blocked` (staged-index validation is not implemented) |
 | Fetch / `git add` / commit / push fails | `failed` (journaled with the reason) |
 
 Every case is journaled and visible in `report.html`. Repos that pass are still pushed — one bad repo never blocks the others.
@@ -201,7 +199,7 @@ URGithub supports **Windows, Linux, and macOS** for its core functionality.
 | GitHub CLI         | `gh` installed and authenticated                     |
 | GitHub permissions | Authentication with the required repository access   |
 
-> **Windows users:** Windows 10 or Windows 11 is required for Windows-specific integrations such as Task Scheduler, shutdown quick-push, and Windows notifications.
+> **Windows users:** Windows 10 or Windows 11 is required for Windows-specific integrations such as Task Scheduler and Windows notifications. Shutdown-triggered pushing is disabled.
 
 ## Platform Support
 
@@ -215,7 +213,7 @@ URGithub supports **Windows, Linux, and macOS** for its core functionality.
 | Task Scheduler integration  |       ✓       |       —      |       —      |
 | Startup scheduling          |       ✓       | cron/systemd | launchd/cron |
 | Scheduled synchronization   |       ✓       | cron/systemd | launchd/cron |
-| Shutdown quick-push         |       ✓       |       —      |       —      |
+| Shutdown push (disabled)   |       —       |       —      |       —      |
 | Windows toast notifications |       ✓       |       —      |       —      |
 
 ## Installing the tools (from scratch)
@@ -251,7 +249,7 @@ python urgithub.py [options]
 | `--startup` | Startup trigger — full pipeline (discover → scan → validate → sync → report) |
 | `--scan` | Manual scan only — never syncs |
 | `--sync` | Manual full sync — always discovers, scans and validates first |
-| `--shutdown` | Quick push of existing local commits (hard 30 s timeout, never opens the report) |
+| `--shutdown` | Safe skip; performs no repository operation while the validated shutdown flow is unavailable |
 | `--status` | Registration + managed-repo status |
 | `--verify` | Verify every registry entry (folder + git + origin) |
 | `--repos` | List managed repositories |
@@ -271,7 +269,7 @@ python urgithub.py [options]
 | Trigger | When it fires | Notes |
 |---------|---------------|-------|
 | `startup` | Windows logon (scheduled task) or `--startup` | Full pipeline |
-| `shutdown` | User-initiated shutdown/restart/logoff (EventID 1074) | Quick push only, never blocks Windows |
+| `shutdown` | Manual/legacy trigger | Safe skip; no Git command or push |
 | `scheduled` | `every_hours` / `every_minutes` repeating task | Epoch-aligned interval boundaries |
 | `at_time` | A specific time daily | Rolls to tomorrow if the time has passed |
 | `file_change` | Debounced change under `repos in github\` | Ignores `.git` internals |
@@ -279,7 +277,7 @@ python urgithub.py [options]
 | `manual_scan` / `manual_sync` | Control panel buttons | Interactive → opens the report in the browser |
 | `event_hook` | *(roadmap)* webhook/email | Same entry point |
 
-**Rule 3:** every trigger above runs `runner.run_trigger()`, which executes the identical gate chain and pipeline. The shutdown trigger is the one deliberate exception — it skips discovery/scan and quick-pushes (30 s budget), still through the same entry point and report.
+**Rule 3:** triggers never bypass mutation safety. The shutdown trigger records a safe skip and performs no Git mutation. Normal pushes require complete scans and exact-SHA revalidation.
 
 ---
 
@@ -294,7 +292,7 @@ python urgithub.py [options]
   "skip_forks": false,               // true = exclude forks from the first-run clone-all
 
   "commit_policy": {
-    "auto_commit": false,            // commit working-tree changes automatically?
+    "auto_commit": false,            // dirty-tree auto-commit is currently blocked pending index validation
     "message_prefix": "sync:"
   },
 
@@ -305,8 +303,8 @@ python urgithub.py [options]
 
   "shutdown": {
     "enabled": true,
-    "quick_push": true,
-    "timeout_seconds": 30,           // hard cap so shutdown is never blocked
+    "quick_push": false,
+    "timeout_seconds": 30,           // retained for compatibility; shutdown push is disabled
     "open_report": false
   },
 
@@ -378,7 +376,7 @@ Edit with `python urgithub.py --config triggers.every_hours 6` or any JSON edito
 |------|----------|
 | `URGithub-startup` | At user logon |
 | `URGithub-scheduled` | Every N hours / minutes, or daily at `at_time` |
-| `URGithub-shutdown` | Event-triggered on shutdown/restart/logoff (EventID 1074, provider User32), 10 s delay, runs as SYSTEM, network-only, 2-minute execution cap |
+| `URGithub-shutdown` | Legacy task; current installer removes it because shutdown-triggered pushing is disabled |
 
 It also **deploys the full launcher set** (`start/scan/sync/shutdown/schedule/manual.bat`) into `<base>\urgithub\Run\`.
 
@@ -413,7 +411,7 @@ Measured on a real 12-repository account (one repo with **3,608 tracked files**)
 No. Secrets, oversized files, divergence, unreachable remotes, missing permissions and missing remotes all **block** that repo. It never force-pushes and never does destructive `reset`/`rebase`/`clean`.
 
 **Does it commit my changes automatically?**
-Only if `commit_policy.auto_commit` is `true`. Otherwise a dirty repo is `skipped` (and shown in the report).
+Dirty-worktree auto-commit is currently blocked even if `commit_policy.auto_commit` is `true`. This guard remains until the exact staged index is independently scanned and tested.
 
 **What if my repo gets renamed on GitHub?**
 URGithub detects it and renames the local folder + registry entry automatically. GitHub is the source of truth for names.
@@ -422,7 +420,7 @@ URGithub detects it and renames the local folder + registry entry automatically.
 In your **base location** (e.g. `D:\Data\urgithub\`) — not in this project folder. The project is just the engine. The only thing written outside the base location is `~\.urgithub\base.txt`.
 
 **Does it work on Linux/macOS?**
-The engine and GUI work anywhere Python 3.10+ runs; the Windows Task Scheduler integration and shutdown quick-push are Windows-only. Cross-platform scheduling is on the [roadmap](docs/ROADMAP.md).
+Core tests run on Windows, Linux and macOS with Python 3.11–3.15. The Windows Task Scheduler integration remains Windows-only. The interactive GUI and packaged app have not yet completed visual/runtime testing; cross-platform scheduling is on the [roadmap](docs/ROADMAP.md).
 
 ---
 
@@ -476,7 +474,7 @@ Bugs, ideas and pull requests are welcome. Start at **[`docs/ISSUE-BACKLOG.md`](
 │   ├── runner.py          ← universal run_trigger() pipeline + gates
 │   ├── discovery.py       ← registry, reconciliation, adoption, clone, quarantine, rename
 │   ├── scan.py            ← 23-point inspection + validation gates
-│   ├── sync.py            ← safe pull/commit/push + shutdown quick-push
+│   ├── sync.py            ← validated fast-forward + exact-SHA push
 │   ├── report.py          ← report.html (dark theme) + archiving + show rules + toasts
 │   ├── scheduler.py       ← Task Scheduler integration + launcher deploy + next-run math
 │   ├── watch.py           ← debounced file watcher

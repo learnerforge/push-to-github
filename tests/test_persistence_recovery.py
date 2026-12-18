@@ -51,6 +51,8 @@ class PersistenceRecoveryTests(unittest.TestCase):
                 cfg = Config.load()
 
             self.assertFalse(cfg.get("shutdown")["quick_push"])
+            self.assertFalse(cfg.get("shutdown")["enabled"])
+            self.assertFalse(cfg.get("triggers")["shutdown"])
             self.assertTrue(cfg.registered)
 
     def test_non_object_config_is_not_treated_as_defaults(self):

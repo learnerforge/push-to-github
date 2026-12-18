@@ -70,7 +70,7 @@ DEFAULTS = {
         "timeout_seconds": 60,
     },
     "shutdown": {
-        "enabled": True,
+        "enabled": False,
         "quick_push": False,
         "timeout_seconds": 30,
         "open_report": False,
@@ -125,7 +125,7 @@ DEFAULTS = {
     },
     "triggers": {
         "startup": True,
-        "shutdown": True,
+        "shutdown": False,
         "every_hours": 3,
         "every_minutes": 0,
         "at_time": None,
@@ -191,9 +191,17 @@ class Config:
             if not isinstance(raw, dict):
                 raise ValueError("configuration root must be a JSON object")
             shutdown = raw.get("shutdown")
-            if isinstance(shutdown, dict) and shutdown.get("quick_push"):
+            triggers = raw.get("triggers")
+            if (
+                (isinstance(shutdown, dict) and (shutdown.get("quick_push") or shutdown.get("enabled")))
+                or (isinstance(triggers, dict) and triggers.get("shutdown"))
+            ):
                 raw = copy.deepcopy(raw)
-                raw["shutdown"]["quick_push"] = False
+                if isinstance(raw.get("shutdown"), dict):
+                    raw["shutdown"]["quick_push"] = False
+                    raw["shutdown"]["enabled"] = False
+                if isinstance(raw.get("triggers"), dict):
+                    raw["triggers"]["shutdown"] = False
         except (json.JSONDecodeError, OSError, ValueError) as exc:
             backup = _backup_corrupt(cfg_path)
             cfg = cls({}, base_location=base)

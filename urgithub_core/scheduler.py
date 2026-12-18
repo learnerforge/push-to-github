@@ -126,8 +126,11 @@ def install(cfg, log):
     if triggers.get("startup"):
         results.append(_create_logon(cfg, log, "startup"))
 
+    # Shutdown pushes are disabled until a validated, bounded handoff exists.
+    # Always remove any legacy task so old installations cannot keep invoking it.
     if triggers.get("shutdown"):
-        results.append(_create_shutdown(cfg, log))
+        log.warning("Shutdown trigger requested but disabled by safety policy")
+    results.append(_remove_shutdown_task(log))
 
     schedule = _schedule_spec(cfg)
     if schedule:
@@ -160,55 +163,25 @@ def _create_repeating(cfg, log, schedule):
     return {"task": name, "rc": res.returncode}
 
 
-def _create_shutdown(cfg, log):
+def _remove_shutdown_task(log):
     name = task_name("shutdown")
-    xml = SHUTDOWN_XML.format(
-        date=datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
-        user=getpass.getuser(),
-        python=sys.executable,
-        script=script_path(),
-    )
-    xml_path = cfg.paths.data / "shutdown-task.xml"
-    xml_path.parent.mkdir(parents=True, exist_ok=True)
-    xml_path.write_text(xml, encoding="utf-16")
-    res = _run_schtasks(["/Create", "/F", "/TN", name, "/XML", str(xml_path)])
-    log.info("Created shutdown task %s → rc=%s", name, res.returncode)
-    return {"task": name, "rc": res.returncode}
+    query = _run_schtasks(["/Query", "/TN", name])
+    if query.returncode != 0:
+        log.info("No legacy shutdown task to remove")
+        return {"task": name, "rc": 0}
+    result = _run_schtasks(["/Delete", "/TN", name, "/F"])
+    log.info("Removed legacy shutdown task %s → rc=%s", name, result.returncode)
+    return {"task": name, "rc": result.returncode}
+
+
+def _create_shutdown(cfg, log):
+    log.warning("Shutdown quick-push is disabled by safety policy")
+    return {"task": task_name("shutdown"), "rc": 0, "disabled": True}
 
 
 def elevate_shutdown(cfg, log):
-    """Create the SYSTEM shutdown task via a UAC-elevated schtasks call.
-
-    The task's principal is S-1-5-18 (SYSTEM), which requires elevation.
-    Returns True when the elevated call succeeded (or the task already exists).
-    """
-    name = task_name("shutdown")
-    xml = SHUTDOWN_XML.format(
-        date=datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
-        user=getpass.getuser(),
-        python=sys.executable,
-        script=script_path(),
-    )
-    xml_path = cfg.paths.data / "shutdown-task.xml"
-    xml_path.parent.mkdir(parents=True, exist_ok=True)
-    xml_path.write_text(xml, encoding="utf-16")
-    script = (
-        "$p = Start-Process -FilePath schtasks -ArgumentList "
-        f"'/Create','/F','/TN','{name}','/XML','{xml_path}' "
-        "-Verb RunAs -Wait -PassThru; exit $p.ExitCode"
-    )
-    try:
-        res = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script],
-            capture_output=True,
-            text=True,
-            timeout=90,
-        )
-    except subprocess.TimeoutExpired:
-        log.info("Elevated shutdown task creation timed out")
-        return False
-    log.info("Elevated shutdown task %s → rc=%s", name, res.returncode)
-    return res.returncode == 0
+    log.warning("Elevated shutdown quick-push is disabled by safety policy")
+    return False
 
 
 def uninstall(log):

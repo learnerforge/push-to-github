@@ -197,7 +197,7 @@ class RegistrationWizard:
         self.install_schedule = tk.BooleanVar(value=True)
         tk.Checkbutton(
             frame,
-            text="Also install Windows scheduled tasks (startup / 3-hour timer / shutdown quick-push)",
+            text="Also install Windows scheduled tasks (startup / timer)",
             variable=self.install_schedule,
         ).pack(side="bottom", pady=(0, 8))
         self.recheck()
@@ -348,13 +348,10 @@ class RegistrationWizard:
 
         log = logging.getLogger("urgithub")
         ok = scheduler.install(cfg, log)
-        notes = "\nScheduled tasks installed (startup / timer / shutdown)."
+        notes = "\nScheduled tasks installed (startup / timer)."
         if not ok:
-            notes += "\nShutdown task needs elevation — retrying with a UAC prompt..."
-            if scheduler.elevate_shutdown(cfg, log):
-                notes += "\nAll scheduled tasks installed."
-            else:
-                notes += "\nShutdown task skipped (declined). Run  --schedule install  from an elevated prompt later."
+            notes += "\nOne or more supported tasks could not be installed. See the log."
+        notes += "\nShutdown-triggered pushing is disabled until a validated shutdown flow is implemented."
         return notes
 
 
@@ -386,17 +383,15 @@ def console_wizard():
     write_locator(base)
     print(f"Registration complete. Base location: {base}")
     print("The first run (e.g. --sync) clones all your GitHub repos into 'repos in github'.")
-    answer = input("Install Windows scheduled tasks (startup / timer / shutdown)? [Y/n] ").strip().lower()
+    answer = input("Install Windows scheduled tasks (startup / timer)? [Y/n] ").strip().lower()
     if answer in ("", "y", "yes"):
         from . import scheduler
         from .logs import setup_logging
 
         log = setup_logging(cfg.paths)
         ok = scheduler.install(cfg, log)
-        if not ok:
-            print("Shutdown task needs elevation — retrying with a UAC prompt...")
-            ok = scheduler.elevate_shutdown(cfg, log)
-        print("Scheduled tasks installed." if ok else "Scheduled tasks partial/declined — run --schedule install from an elevated prompt later.")
+        print("Scheduled tasks installed (startup / timer)." if ok else "Scheduled tasks could not be fully installed; see the log.")
+        print("Shutdown-triggered pushing is disabled by safety policy.")
     return base
 
 

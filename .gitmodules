@@ -1,0 +1,3 @@
+[submodule "push-to-github.wiki"]
+	path = push-to-github.wiki
+	url = https://github.com/learnerforge/push-to-github.wiki.git

@@ -92,6 +92,7 @@ def _run_pipeline(log, journal, run_id, trigger, paths, cfg, interactive):
 
     if trigger == "shutdown":
         registry = Registry(paths.registry).load()
+        registry.ensure_valid()
         sync = SyncEngine(cfg, journal, log, run_id, trigger, interactive=interactive)
         timeout = int(cfg.get("shutdown", {}).get("timeout_seconds", 30))
         for name, entry in registry.data.items():
@@ -168,6 +169,9 @@ def _outcome(results):
 
 def run_trigger(trigger, interactive=None):
     cfg = Config.load()
+    if cfg.load_error:
+        print(f"URGithub configuration error: {cfg.load_error}")
+        return 1
     if not cfg.registered:
         print("URGithub is not registered. Run: python urgithub.py --setup")
         return 1
@@ -208,8 +212,13 @@ def run_trigger(trigger, interactive=None):
 
         if interactive is None:
             interactive = trigger in INTERACTIVE_TRIGGERS
-        outcome = _run_pipeline(log, journal, run_id, trigger, paths, cfg, interactive)
-        return 0
+        try:
+            outcome = _run_pipeline(log, journal, run_id, trigger, paths, cfg, interactive)
+            return 0
+        except Exception as exc:
+            outcome = "failed"
+            log.exception("Run failed [%s]: %s", trigger, exc)
+            return 1
     finally:
         try:
             if run_id is not None:

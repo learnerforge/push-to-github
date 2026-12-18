@@ -55,6 +55,7 @@ class Discovery:
         self.interactive = interactive
         self.owner = self._owner()
         self.registry = Registry(self.paths.registry).load()
+        self.registry.ensure_valid()
         self.events = []
         self.github_names = set()
         self.github_urls = {}

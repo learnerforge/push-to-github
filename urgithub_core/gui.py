@@ -900,6 +900,9 @@ class ControlCenter:
 
 def run_control_center():
     cfg = Config.load()
+    if cfg.load_error:
+        print(f"Control Center unavailable: {cfg.load_error}")
+        return 1
     if not cfg.registered:
         from .wizard import run_wizard
 
@@ -907,6 +910,9 @@ def run_control_center():
         if not base:
             return 1
         cfg = Config.load()
+        if cfg.load_error:
+            print(f"Control Center unavailable: {cfg.load_error}")
+            return 1
     cfg.paths.ensure_all()
     from .logs import setup_logging
 

@@ -1,0 +1,80 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from urgithub_core.config import Config, ConfigLoadError
+from urgithub_core.paths import Paths
+from urgithub_core.registry import Registry, RegistryLoadError
+
+
+class PersistenceRecoveryTests(unittest.TestCase):
+    def test_corrupt_config_is_backed_up_and_cannot_be_saved_over(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            base = root / "base"
+            config_path = Paths(base).config
+            config_path.parent.mkdir(parents=True)
+            original = "{ invalid json"
+            config_path.write_text(original, encoding="utf-8")
+            locator = root / "base.txt"
+            locator.write_text(str(base), encoding="utf-8")
+
+            with patch("urgithub_core.config.LOCATOR_FILE", locator):
+                cfg = Config.load()
+                self.assertTrue(cfg.load_error)
+                with self.assertRaises(ConfigLoadError):
+                    cfg.get("registered")
+                with self.assertRaises(ConfigLoadError):
+                    cfg.save()
+
+            self.assertEqual(config_path.read_text(encoding="utf-8"), original)
+            backups = list(config_path.parent.glob("config.json.corrupt-*"))
+            self.assertEqual(len(backups), 1)
+            self.assertEqual(backups[0].read_text(encoding="utf-8"), original)
+
+    def test_non_object_config_is_not_treated_as_defaults(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            base = root / "base"
+            config_path = Paths(base).config
+            config_path.parent.mkdir(parents=True)
+            config_path.write_text("[]", encoding="utf-8")
+            locator = root / "base.txt"
+            locator.write_text(str(base), encoding="utf-8")
+
+            with patch("urgithub_core.config.LOCATOR_FILE", locator):
+                cfg = Config.load()
+            self.assertTrue(cfg.load_error)
+            self.assertEqual(config_path.read_text(encoding="utf-8"), "[]")
+
+    def test_corrupt_registry_is_preserved_and_mutations_are_blocked(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "registry.json"
+            original = "{ broken"
+            path.write_text(original, encoding="utf-8")
+            registry = Registry(path).load()
+
+            self.assertTrue(registry.load_error)
+            with self.assertRaises(RegistryLoadError):
+                _ = registry.data
+            with self.assertRaises(RegistryLoadError):
+                registry.save()
+
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
+            backups = list(path.parent.glob("registry.json.corrupt-*"))
+            self.assertEqual(len(backups), 1)
+
+    def test_valid_registry_round_trips_atomically(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "registry.json"
+            registry = Registry(path).load()
+            registry.set("sample", {"path": "/tmp/sample", "status": "active"})
+            registry.save()
+            loaded = Registry(path).load()
+            self.assertEqual(loaded.get("sample")["status"], "active")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -17,6 +17,7 @@ class FakePaths:
 
 class FakeConfig:
     registered = True
+    load_error = None
 
     def __init__(self):
         self.paths = FakePaths()

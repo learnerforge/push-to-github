@@ -1,5 +1,8 @@
 import copy
 import json
+import os
+import shutil
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -7,6 +10,48 @@ from .paths import Paths
 
 HOME_CONFIG_DIR = Path.home() / ".urgithub"
 LOCATOR_FILE = HOME_CONFIG_DIR / "base.txt"
+
+
+class ConfigLoadError(RuntimeError):
+    pass
+
+
+def _backup_corrupt(path):
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    backup = path.with_name(f"{path.name}.corrupt-{stamp}")
+    try:
+        shutil.copy2(path, backup)
+        return str(backup)
+    except OSError:
+        return "backup failed; original file was left untouched"
+
+
+def _atomic_write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(data, indent=2, ensure_ascii=False)
+    fd, temp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_name, path)
+        if os.name != "nt":
+            try:
+                dir_fd = os.open(path.parent, os.O_RDONLY)
+                try:
+                    os.fsync(dir_fd)
+                finally:
+                    os.close(dir_fd)
+            except OSError:
+                pass
+    except Exception:
+        try:
+            os.unlink(temp_name)
+        except OSError:
+            pass
+        raise
+
 
 DEFAULTS = {
     "base_location": "",
@@ -118,30 +163,47 @@ def write_locator(base_location):
 class Config:
     def __init__(self, raw=None, base_location=None):
         self._data = deep_merge(DEFAULTS, raw or {})
+        self.load_error = None
         if base_location:
             self._data["base_location"] = base_location
         self.paths = Paths(self._data.get("base_location") or "")
 
     @classmethod
     def load(cls):
-        base = read_locator()
+        try:
+            if LOCATOR_FILE.exists():
+                base = LOCATOR_FILE.read_text(encoding="utf-8").strip() or None
+            else:
+                base = None
+        except OSError as exc:
+            cfg = cls({})
+            cfg.load_error = f"Cannot read URGithub locator: {exc}"
+            return cfg
+
         if not base:
             return cls({})
         cfg_path = Paths(base).config
-        raw = {}
+        if not cfg_path.exists():
+            return cls({}, base_location=base)
         try:
-            if cfg_path.exists():
-                raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            raw = {}
+            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                raise ValueError("configuration root must be a JSON object")
+        except (json.JSONDecodeError, OSError, ValueError) as exc:
+            backup = _backup_corrupt(cfg_path)
+            cfg = cls({}, base_location=base)
+            cfg.load_error = (
+                f"Configuration is unreadable ({exc}). Original preserved; recovery copy: {backup}"
+            )
+            return cfg
         return cls(raw, base_location=base)
 
     def save(self):
+        if self.load_error:
+            raise ConfigLoadError(self.load_error)
         self._data["base_location"] = str(self.paths.base_location)
         self.paths.ensure_all()
-        tmp = self.paths.config.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self._data, indent=2, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(self.paths.config)
+        _atomic_write_json(self.paths.config, self._data)
 
     def register(self, snapshot):
         self._data["registered"] = True
@@ -151,7 +213,11 @@ class Config:
 
     @property
     def registered(self):
+        if self.load_error:
+            raise ConfigLoadError(self.load_error)
         return bool(self._data.get("registered"))
 
     def get(self, key, default=None):
+        if self.load_error:
+            raise ConfigLoadError(self.load_error)
         return self._data.get(key, default)

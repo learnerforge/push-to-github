@@ -277,7 +277,7 @@ Build the Control Center as a conventional desktop application:
 - **Activity:** bounded live log plus links to HTML reports.
 - **Schedule:** explicit platform capability and next-run display.
 - **Settings:** validated form controls; keep raw JSON editing behind an Advanced section.
-- **Safety centre:** secret findings, skipped/truncated scans, divergence, and unvalidated shutdown commits.
+- **Safety centre:** credential alerts, scan completeness, divergence, and shutdown safeguards.
 
 ### GUI implementation rules
 

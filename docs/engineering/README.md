@@ -1,12 +1,12 @@
 # URGithub Engineering Contract
 
-**Status:** design baseline for the reliability programme  
+**Status:** active engineering contract; implementation evidence is tracked in IMPLEMENTATION-STATUS.md  
 **Applies to:** the current Python desktop/CLI application and all future implementations  
 **Authority:** this folder is the engineering decision record. Existing `docs/spec/` pages describe historical behaviour and must be reconciled with this contract before they are treated as authoritative.
 
 ## Purpose
 
-URGithub manages local Git repositories and can create commits and push them to remotes. A logic error can publish private data, lose user work, or leave repositories in a misleading state. Safety and correctness therefore outrank convenience, automation, speed, and UI polish.
+URGithub discovers and scans local Git repositories, synchronizes eligible clean repositories, and pushes already-created commits to remotes. Dirty-worktree auto-commit is intentionally blocked. A logic error can publish private data, lose user work, or leave repositories in a misleading state. Safety and correctness therefore outrank convenience, automation, speed, and UI polish.
 
 ## Non-negotiable principles
 
@@ -25,36 +25,41 @@ URGithub manages local Git repositories and can create commits and push them to 
 
 The repository currently uses Python standard-library modules, Git CLI, GitHub CLI, JSON configuration/registry, JSONL journal, HTML reports, Tkinter GUI, Windows Task Scheduler and a polling watcher.
 
-The following safeguards are now implemented in the current code:
+The following safeguards are implemented:
 
-- RunLock uses OS-managed advisory file locking on POSIX and Windows; the kernel releases the lock when its owner exits. Lock files persist as diagnostic metadata.
-- Shutdown quick_push records a safe skip and executes no Git push.
-- Git/GitHub subprocess output is captured through disk-backed temporary streams and capped to 4 MiB in memory; truncated output is surfaced as a failed command result.
-- Content scanning enforces a strict byte cap, records truncation/incomplete state and blocks synchronization when incomplete.
-- Outgoing commit history is scanned by commit and changed blob, including intermediate content later deleted. The scan has hard commit/file/byte budgets.
-- Normal pushes revalidate the scanned HEAD, branch, origin, upstream and clean worktree; they push an explicit full-SHA refspec and verify the remote ref.
-- Run closure and lock release are guaranteed through the runner cleanup path.
-- Skipped/blocked work is reported as partial, not clean.
+- OS-managed advisory global locking on POSIX and Windows; no age-based lock stealing.
+- Shutdown pushing is disabled. The trigger is a safe skip, configuration is migrated off, and the scheduler installer removes legacy shutdown tasks.
+- Normal push revalidates full HEAD SHA, branch, sanitized origin, upstream SHA and clean worktree; it pushes an explicit full-SHA refspec and verifies the remote branch.
+- GitHub remotes require confirmed push permission. Unknown permission fails closed.
+- Outgoing commit history is scanned by commit and blob, including intermediate versions later deleted. History limits are 1,000 commits, 5,000 changed blobs and 64 MiB total.
+- Working-tree content reads use strict per-file byte limits and a 64 MiB total repository content budget; candidate enumeration is capped at 20,000 paths.
+- Common catastrophic regex patterns are rejected. Broad allowlist globs produce visible warnings.
+- Git/GitHub subprocess output is streamed through concurrent pipe readers and capped to 4 MiB per stream in memory.
+- Journal tail reads, GUI event queue and watcher snapshots have explicit bounds.
+- Corrupt config/registry files are backed up; mutations are blocked until recovery. Valid writes use atomic replacement and fsync.
+- Run closure and lock release are guaranteed through cleanup; partial work is reported as partial.
 
 Important remaining gaps:
 
-- Dirty-worktree auto-commit and push-all-branches are deliberately blocked pending independent validation.
-- Binary files are not content-scanned; Git LFS pointers block push until object inspection exists.
-- The watcher still rebuilds a full recursive snapshot on every polling cycle.
-- Journal tailing, GUI worker queues, config/registry recovery, worktree support and GUI runtime/visual testing remain incomplete.
-- Cross-platform CI covers core tests, not a full interactive GUI or packaged-app test.
+- Dirty-worktree auto-commit and push-all-branches are blocked pending staged-index/per-branch validation.
+- Binary files are not content-scanned; Git LFS pointers block push until LFS object inspection exists.
+- The watcher is a bounded polling fallback, not a native filesystem event watcher.
+- Regex safeguards are conservative heuristics, not a hard execution-time sandbox.
+- Schema versioning, richer config/registry recovery UI, and broader worktree/submodule integration tests remain.
+- The GUI shell has not completed visual/runtime testing and is not yet a complete security centre.
+- The scheduler adapter is Windows-only; Linux/macOS scheduling is external.
+- Installer, upgrade/uninstall, signed release and measured performance benchmarks remain outstanding.
 
 See [implementation status](IMPLEMENTATION-STATUS.md). A documented target is not evidence of implementation; only the test evidence recorded there should be treated as verified.
 
 ## Required implementation order
 
-1. Review and approve this documentation baseline.
-2. Add tests that reproduce the current defects and pin expected safe behaviour.
-3. Implement critical safety fixes in isolation.
-4. Implement bounded resource handling and reliable lifecycle/recovery.
-5. Reconcile legacy specifications, README, setup guide and GUI claims.
-6. Add integration and platform tests.
-7. Package and release only after release gates pass.
+1. Keep safety contracts and implementation status synchronized.
+2. Complete remaining scanner and persistence hardening.
+3. Add per-repository locks before any parallel execution.
+4. Finish GUI runtime/visual verification and recovery UX.
+5. Add installer, upgrade/uninstall and measured performance benchmarks.
+6. Release only after all release gates pass.
 
 ## Document map
 

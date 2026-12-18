@@ -2,107 +2,55 @@
 
 ## 1. Test philosophy
 
-Tests must prove safety properties, not only happy-path output. Every high-risk bug needs a regression test that fails on the current implementation. Tests should use temporary directories and local bare Git remotes; they must never push to a real user repository.
+Tests must prove safety properties, not only happy-path output. High-risk behavior is covered with regression tests using temporary directories and local bare Git remotes. Tests must never push to a real user repository.
 
-No code is considered verified because it was reviewed visually. Report exactly which commands ran, on which OS/Python versions, and their results.
+No code is considered verified because it was reviewed visually. Record exact commands, OS/Python versions and results.
 
-## 2. Test layers
+## 2. Current test coverage
 
-### Unit tests
-- lock atomicity, owner identity and release;
-- config schema validation, deep merge, corrupt file handling;
-- path containment and symlink handling;
-- status parsing including unusual filenames;
-- scanner byte limits, completeness and allowlist semantics;
-- validation gate ordering;
-- operation-plan staleness;
-- journal lifecycle and bounded tail reader;
-- outcome aggregation and report escaping.
+The unittest suite currently covers:
+- OS-managed lock contention and release;
+- corrupt config/registry preservation, backup and blocked mutation;
+- atomic registry persistence;
+- strict per-file and total repository byte budgets;
+- rejected unsafe regex patterns and broad allowlist warnings;
+- outgoing-history secret detection, including intermediate commits later deleted;
+- exact-SHA push to a temporary bare remote and remote-ref verification;
+- stale HEAD rejection and fast-forward result reporting;
+- GitHub push permission fail-closed behavior;
+- bounded subprocess output and timeout handling;
+- bounded journal tail reads and GUI event queue;
+- bounded watcher snapshots and incomplete-snapshot suppression;
+- shutdown safe-skip and legacy scheduled-task removal;
+- cross-platform folder-open command selection.
 
-### Integration tests with local Git
-Create a temporary working repo and a bare remote:
-- initial clone and fetch;
-- clean up-to-date repo;
-- local-ahead push;
-- remote-ahead fast-forward;
-- divergence blocks safely;
-- dirty tree with auto-commit off;
-- dirty auto-commit remains blocked until exact staged-index validation is implemented;
-- push rejected by remote;
-- timeout and interrupted process;
-- detached HEAD;
-- changed origin/branch/HEAD after scan;
-- worktree, submodule and symlink cases.
+## 3. Current CI matrix
 
-### Security tests
-- known synthetic secrets in filenames, working tree, index and commit tree;
-- multibyte byte-cap boundary;
-- secret beyond cap produces incomplete scan;
-- binary detection;
-- invalid/bad regex;
-- allowlist bypass attempts;
-- no secret literal in logs, journal or report;
-- credential-bearing remote URL redaction;
-- path traversal and symlink escape.
+The workflow runs Python 3.11, 3.12, 3.13, 3.14 and 3.15 on Ubuntu, Windows and macOS (15 jobs). It runs compileall and unittest discovery. Secret scanning uses Gitleaks 8.30.1; CodeQL Advanced uses v4.
 
-### Lifecycle tests
-- registration gate;
-- lock contention;
-- preflight failure closes run;
-- exception in each pipeline phase closes run and releases lock;
-- report failure preserves Git outcome;
-- shutdown safe-skip executes no Git command;
-- scheduler and watcher triggers call the same runner.
+For commit 7220ca01e54190096578caa06f4b7ae1b423dfa1, all 15 Python jobs, Gitleaks 8.30.1 and CodeQL Advanced v4 passed.
 
-### GUI tests
-- import without display where supported;
-- UI callbacks dispatch service operations, not Git directly;
-- worker completion is marshalled to Tk main thread;
-- queue bounded/coalesced;
-- cancellation and close handling;
-- Windows/Linux/macOS platform-specific actions clearly report support.
+Integration tests use local bare remotes and do not contact GitHub. This does not prove a real user's GitHub permissions, remote protection rules or credentials.
 
-## 3. Test fixtures
+## 4. Known test gaps
 
-Use `tempfile` repositories and local bare remotes. Configure test-only user.name/email and disable external credential helpers. Set remote URLs to local paths. Never rely on a real GitHub login, internet access, user home directory or existing repository state.
+The following are not yet fully covered:
+- staged-index scanning and dirty auto-commit (feature remains blocked);
+- per-branch authorization and push-all-branches (feature remains blocked);
+- binary and Git LFS object inspection;
+- worktree, nested submodule and unusual filename cases;
+- a real Windows Task Scheduler install/uninstall smoke test in a disposable VM;
+- GUI visual/runtime tests on interactive desktop sessions;
+- performance/RSS/CPU/I/O benchmarks on large repositories;
+- installer, upgrade, rollback and uninstall tests.
 
-## 4. Tooling
+## 5. Test fixtures
 
-Proposed development tooling:
-- pytest for tests;
-- Ruff for linting;
-- mypy or pyright only after type annotations are introduced consistently;
-- GitHub Actions on supported Python versions;
-- CodeQL and secret scanning retained.
+Use tempfile repositories and local bare remotes. Configure test-only user.name/email and disable external credential helpers. Never rely on a real GitHub login, internet access, user home directory or existing repository state.
 
-The runtime application should remain standard-library-only unless a dependency is justified. Development dependencies belong in a separate development requirements group.
+## 6. Tooling
 
-## 5. Required CI checks
-
-At minimum:
-1. syntax/compile check;
-2. unit tests;
-3. local Git integration tests;
-4. lint;
-5. packaging/import smoke test;
-6. secret scanning;
-7. Windows test job for Task Scheduler-adjacent code (mocked where hosted runner limitations apply);
-8. Linux job for portable core.
-
-macOS CI should be added before claiming macOS support.
-
-## 6. Evidence format
-
-Each implementation commit must state:
-- files changed;
-- tests added;
-- exact test command(s);
-- pass/fail counts;
-- platform and Python version;
-- known skipped tests and why;
-- manual verification still required.
-
-If tests cannot be run in the current environment, say so. Static inspection is not runtime verification.
+The project currently uses unittest and compileall (standard library), GitHub Actions, CodeQL Advanced and Gitleaks. The runtime application remains standard-library-only. Ruff and static type checking are not yet configured.
 
 ## 7. Release gate
 

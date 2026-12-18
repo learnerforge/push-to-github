@@ -14,13 +14,7 @@ Existing locations and JSON keys are compatibility-sensitive. Do not move or ren
 
 ## 2. Atomic writes
 
-Config and registry writes must:
-1. serialize fully in memory under a bounded size;
-2. write a uniquely named temporary file in the same directory;
-3. flush and fsync where supported;
-4. atomically replace the target;
-5. fsync parent directory where supported;
-6. clean up temporary files after failure.
+Config and registry writes now use a uniquely named temporary file in the same directory, flush and fsync the file, atomically replace the target, fsync the parent directory where supported, and clean up temporary files after failure.
 
 Never truncate the existing valid file before the replacement is ready. Preserve a last-known-good backup before schema migrations.
 
@@ -34,7 +28,7 @@ Loading config must distinguish:
 - valid but incomplete config;
 - invalid field types/ranges.
 
-Malformed or unreadable config must not silently become a default registered configuration. In particular, do not lose the registration state or reset policy values without telling the user.
+Malformed or unreadable config is backed up to a timestamped recovery copy where possible. The in-memory config carries a load error; reads and saves that could proceed with defaults are blocked, and the original is not overwritten.
 
 Add a schema version while preserving legacy compatibility. Validate timeouts, paths, regex patterns, thresholds, booleans, lists and URLs. Reject dangerous values with an actionable message.
 
@@ -42,11 +36,7 @@ Add a schema version while preserving legacy compatibility. Validate timeouts, p
 
 Registry entries are metadata, not proof that a repository is safe. Validate path containment and expected repository identity before use.
 
-On registry parse failure:
-- preserve the original file;
-- copy it to a timestamped recovery location if possible;
-- report the failure;
-- do not overwrite it with an empty registry.
+On registry parse failure, the original file is preserved and copied to a timestamped recovery location where possible. Registry reads/mutations and save are blocked with a RegistryLoadError rather than treating corruption as an empty registry.
 
 Registry writes are atomic. A partial discovery or clone must not create an active entry until the repository is verified.
 
@@ -64,7 +54,7 @@ Each JSONL event should include:
 
 Never write credentials, secret contents, raw environment dumps, or unredacted credential-bearing remote URLs.
 
-Events are append-only. A malformed final line after a crash may be ignored for reading, but earlier valid lines must remain usable. Journal readers must be bounded and support tailing without loading the entire file.
+Events are append-only. A malformed final line after a crash may be ignored for reading, but earlier valid lines must remain usable. Journal tail reads are capped at 128 KiB and 1,000 lines; they do not load the entire file. The JSONL schema version and crash-recovery inference remain future work.
 
 ## 6. Run closure invariant
 

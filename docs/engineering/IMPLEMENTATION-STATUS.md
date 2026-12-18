@@ -1,107 +1,120 @@
 # Implementation Status — 18 December 2026
 
-**Current tested commit:** c342ea079daef2b117f851c190825c9c0cbc458c  
+**Code commit tested:** 7220ca01e54190096578caa06f4b7ae1b423dfa1  
 **Branch:** main  
-**Release status:** development / not production-ready
+**Release status:** development; not production-ready
 
-This page records what the current code does, what has test evidence, and what remains intentionally disabled. It supersedes older claims in legacy specifications where they conflict with the current implementation.
+This is the authoritative status of the current implementation. Older specifications and release notes are historical wherever they conflict with this page.
 
-## Verified CI evidence
+## Verification evidence
 
-For commit c342ea079daef2b117f851c190825c9c0cbc458c:
+For commit 7220ca01e54190096578caa06f4b7ae1b423dfa1:
 
 | Check | Result |
 |---|---|
-| Python 3.11 — Ubuntu | Passed |
-| Python 3.12 — Ubuntu | Passed |
-| Python 3.11 — Windows | Passed |
-| Python 3.12 — Windows | Passed |
-| Python 3.11 — macOS | Passed |
-| Python 3.12 — macOS | Passed |
-| Secret Scan (Gitleaks) | Passed |
-| CodeQL Advanced | Passed |
+| Python 3.11–3.15 on Ubuntu | Passed |
+| Python 3.11–3.15 on Windows | Passed |
+| Python 3.11–3.15 on macOS | Passed |
+| Secret Scan — Gitleaks 8.30.1 | Passed |
+| CodeQL Advanced v4 | Passed |
 
-The six Python jobs run compilation and unittest discovery. Integration tests create temporary local Git repositories and bare remotes; they do not publish to a real GitHub repository.
+The Python workflow runs compileall and unittest discovery across a 15-job OS/Python matrix. GitHub Actions checkout v7 and setup-python v7 are used. Integration tests create temporary local Git repositories and bare remotes; they never push to a real user repository.
 
-This verifies the tested core paths on those CI runners. It does not verify an interactive GUI session, a packaged installer, a user's actual repositories, every scheduler configuration, or long-duration performance.
+These results verify the tested core paths on the listed CI runners. They do not verify an interactive GUI session, a packaged installer, real user repositories, long-duration performance, or every Windows Task Scheduler configuration.
 
 ## Implemented safeguards
 
 ### Run lifecycle and locking
 - POSIX uses flock; Windows uses msvcrt.locking.
-- The lock is held by an open OS file handle. The kernel releases it when the process exits.
-- Lock-file age is not used to steal a lock.
-- A run opened in the journal is closed in the runner's cleanup path, including preflight failure.
-- Lock files remain on disk as diagnostic metadata; they are not deleted on release.
+- The OS releases the advisory lock when the owning process exits; lock-file age is never used to steal a live lock.
+- Run closure and lock release are handled through the runner cleanup path, including preflight failures and pipeline exceptions.
+- Lock files remain as diagnostic metadata.
 
 ### Shutdown
-- SyncEngine.quick_push() returns skipped.
-- It does not execute Git commands or push HEAD.
-- The shutdown report therefore records a partial outcome rather than a false success.
+- Shutdown-triggered pushing is disabled.
+- The manual shutdown trigger is a safe skip and executes no Git command.
+- Configuration migration turns off legacy shutdown settings.
+- The scheduler installer removes the legacy shutdown task; it reports failure if deletion is denied.
+- Windows Task Scheduler installation is explicitly Windows-only.
 
 ### Scan completeness and history
-- Per-file content reads are capped in raw bytes, not decoded characters.
-- A truncated or unreadable candidate file makes the scan incomplete; incomplete scans cannot authorize synchronization.
+- Working-tree content reads use strict raw-byte limits: 1 MiB per file by default and 64 MiB total repository content.
 - Candidate enumeration is NUL-delimited and capped at 20,000 paths.
-- Outgoing history is walked in commit order and changed blobs are inspected, so a secret introduced in an intermediate commit and removed later is still detected.
-- Outgoing-history budgets: 1,000 commits, 5,000 changed blobs, 64 MiB total blob content; each blob must fit the configured per-file content scan limit.
-- Reaching a history budget, encountering a Git LFS pointer, or being unable to inspect a non-blob/submodule marks history validation incomplete.
-- Secret values are not included in findings.
+- Truncated, unreadable or otherwise incomplete scans cannot authorize a push.
+- Outgoing history is scanned in commit order, including intermediate versions later deleted.
+- Outgoing-history budgets are 1,000 commits, 5,000 changed blobs and 64 MiB total blob content; each blob must fit the configured per-file scan cap.
+- A Git LFS pointer or an uninspectable submodule/non-blob marks history validation incomplete.
+- Binary files are skipped by text-content scanning; this is a documented limitation.
+- Common catastrophic regex patterns are rejected. Invalid patterns or invalid scan limits make the scan incomplete.
+- Broad allowlist globs produce warnings because allowed files bypass secret scanning.
+- Secret values are not included in findings or logs.
 
-### Git mutation
-- Dirty worktrees are not auto-committed. If auto-commit is enabled in config, the operation is blocked with a reason.
-- Push-all-branches is blocked because each branch needs independent validation.
+### Git mutation and push authorization
+- Dirty-worktree auto-commit is blocked even if enabled in configuration; exact staged-index validation is not implemented.
+- Push-all-branches is blocked; only the current branch has a validated push path.
+- GitHub remotes require confirmed push permission. Unknown permission fails closed.
 - Before sync, the engine rechecks full HEAD SHA, branch, sanitized origin identity and clean worktree.
 - After fetch, it verifies the upstream SHA has not changed since scan.
-- It pushes an explicit full-SHA-to-branch refspec, never an ambiguous HEAD.
-- It verifies the remote branch points to the exact pushed SHA before reporting success.
-- A changed repository or remote after scan causes a skip/block and requires a fresh scan.
+- It performs fast-forward-only integration; if HEAD changes, it records the resulting SHA and requires a fresh scan before pushing.
+- Push uses an explicit full-SHA-to-branch refspec, never an ambiguous HEAD.
+- The remote branch is queried after push and must point to the exact validated SHA before success is reported.
+- Repository or remote changes after scan cause a block/skip and require a fresh scan.
 
-### Subprocess output
-- Git and GitHub CLI output is captured through temporary files and read into memory with a 4 MiB cap per stream.
-- Truncated output is returned as a failed command result, not a successful partial result.
-- Temporary-file disk consumption is not yet quota-limited; this remains a resource-hardening task.
+### Resource bounds
+- Git/GitHub subprocess output is drained through concurrent pipe readers; each stream retains at most 4 MiB in memory.
+- Output beyond the cap is discarded while pipes continue draining; truncated output is treated as a failed command result.
+- Journal history reads are capped at 128 KiB / 1,000 lines.
+- The Tk event queue is capped at 1,000 events and processes at most 100 events per UI tick. Low-priority log events may be dropped when full; critical callbacks wait briefly and fail closed if the queue remains full.
+- Watcher snapshots are capped at 10,000 files, 50,000 directories and depth 16. Hidden trees, symlinks and common generated dependency/build directories are skipped.
+- An incomplete watcher snapshot never triggers automatic synchronization. The polling debounce timer restarts on each observed change.
 
-### Reporting
-- A run with blocked or skipped repository work is classified as partial, not clean.
-- Remote URLs are sanitized before being stored in scan results.
-- The historical Gitleaks false positive in the engineering audit is ignored by one exact fingerprint in .gitleaksignore; no broad path or rule suppression was added.
+### Persistence and reporting
+- Corrupt config/registry files are copied to timestamped recovery backups where possible.
+- Corrupt state is not treated as empty defaults; reads/mutations are blocked and the original file is not overwritten.
+- Valid config/registry writes use a unique temporary file, flush/fsync, atomic replace and parent-directory fsync where supported.
+- Remote URLs are sanitized before entering scan results and journal records.
+- Runs with blocked/skipped repository work are reported as partial, not clean.
+
+### Frontend and platform support
+- Tkinter/ttk remains the lightweight desktop GUI.
+- The GitHub Desktop-inspired navigation shell is implemented.
+- Folder opening has Windows, macOS and Linux adapters.
+- Core tests run on Windows, Linux and macOS. The interactive GUI has not completed visual/runtime testing.
+- Windows Task Scheduler is Windows-only; Linux/macOS scheduling must be provided externally.
 
 ## Deliberately unavailable
 
-These are disabled because their validation contracts are not complete:
+Do not re-enable these by changing configuration defaults or removing guards:
 
-1. Automatic commit of dirty worktrees. The current path must not use git add -A and commit without validating the exact staged index.
-2. Push all branches. The current scan/push contract validates only the current branch.
-3. Shutdown push. There is no fresh scan budget and validated commit handoff for shutdown yet.
+1. Dirty-worktree automatic commit — requires exact staged-index scanning and race-safe index validation.
+2. Push-all-branches — requires independent scan and authorization for every branch.
+3. Shutdown push — requires a bounded shutdown handoff of a previously validated exact SHA.
+4. Binary/Git LFS content scanning — binary files are not inspected as text; LFS pointers block push.
 
-Do not re-enable these by changing a config default or removing a guard. First implement the documented validation and regression tests.
-
-## Known remaining engineering work
+## Remaining engineering work
 
 | Area | Remaining issue |
 |---|---|
-| Watcher | Full recursive workspace snapshot on each polling cycle; needs bounded/native event strategy and debounce |
-| Journal / GUI | GUI history reader still loads more journal data than necessary; bounded tail reader and bounded UI queue required |
-| Lock scope | Global lock exists; per-repository locks are required before parallel repository work |
-| Filesystem | Git worktrees with a .git file need explicit support; symlink and submodule policy needs more integration coverage |
-| Scanner | Binary files are not content-scanned; Git LFS pointers block push until LFS object scanning exists |
-| Regex | User-configured regex complexity needs stronger validation/timeout strategy |
-| Persistence | Config/registry corruption recovery, schema versioning and atomic-write durability remain incomplete |
-| GUI | The GitHub Desktop-inspired shell is not visually/runtime-tested and is not yet a complete repository health/security centre |
-| Packaging | Installer, upgrade, uninstall, signed release and real-user smoke tests remain outstanding |
-| Performance | No representative benchmark/RSS measurements have been recorded yet |
+| Regex | Conservative pattern rejection exists; no hard execution-time sandbox/timeout |
+| Scanner | Full binary and Git LFS object inspection; more path/symlink/submodule cases |
+| Watcher | Native filesystem notifications; current bounded polling fallback is safe but less efficient |
+| Persistence | Schema versioning, explicit migrations beyond shutdown settings, and a recovery UI |
+| Locking | Per-repository locks before any parallel repository work |
+| Git support | More integration coverage for worktrees, submodules and unusual filenames |
+| GUI | Live repository health dashboard/security centre, visual tests, accessibility and high-DPI verification |
+| Scheduler | Cross-platform scheduler adapters and disposable-VM install/uninstall smoke tests |
+| Distribution | Installer, upgrade, rollback, uninstall and signed release artifacts |
+| Performance | Representative RSS, CPU, I/O and large-repository benchmarks |
 
 ## Next implementation order
 
-1. Replace disk-backed unbounded subprocess capture with bounded streaming capture.
-2. Add safe regex policy and binary/LFS policy tests.
-3. Add bounded journal tail reading and bounded GUI worker/event queues.
-4. Replace full-tree watcher polling with native notifications or a bounded fallback.
-5. Add per-repository locking and worktree/submodule handling.
-6. Implement staged-index validation before re-enabling auto-commit.
-7. Add visual GUI tests, packaging and measured performance benchmarks.
+1. Add full binary/LFS inspection and additional scanner path cases.
+2. Add schema versioning and recovery UI.
+3. Add per-repository locking before parallel work.
+4. Finish GUI health/security centre and visual/runtime tests.
+5. Add cross-platform scheduler support or clearly scope the product to Windows-first scheduling.
+6. Package and measure the application on representative repositories.
 
 ## Release rule
 
-Do not call the application production-ready until all critical/high risks are closed, tests cover each mutation path, all supported operating systems are tested, performance is measured, and install/upgrade/recovery workflows pass.
+Do not call URGithub production-ready until all critical/high risks are closed, the full mutation paths are covered, security workflows pass, supported platforms are tested, performance is measured, and install/upgrade/recovery workflows pass.

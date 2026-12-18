@@ -426,16 +426,16 @@ Core tests run on Windows, Linux and macOS with Python 3.11–3.15. The Windows 
 
 ## Roadmap
 
-See **[`docs/ROADMAP.md`](docs/ROADMAP.md)** — v1.0 (done), v1.1 (Linux/macOS + notifications), v1.2 (web dashboard + multi-account), v2.0 (cross-platform daemon + policies).
+See **[`docs/ROADMAP.md`](docs/ROADMAP.md)**. URGithub remains in development; v1.0 is not released until the engineering release gates pass.
 
 ## Contributing
 
-Bugs, ideas and pull requests are welcome. Start at **[`docs/ISSUE-BACKLOG.md`](docs/ISSUE-BACKLOG.md)** — a set of concrete, labeled issues with acceptance criteria. The engineering docs live in **[`docs/`](docs/README.md)**.
+Bugs, ideas and pull requests are welcome. Read **[`CONTRIBUTING.md`](CONTRIBUTING.md)** before submitting changes. Start at **[`docs/ISSUE-BACKLOG.md`](docs/ISSUE-BACKLOG.md)** for current tasks. The engineering docs live in **[`docs/`](docs/README.md)**. See **[`CHANGELOG.md`](CHANGELOG.md)** for implementation updates.
 
 ## Security
 
 - Secret detection is on by default (`security.block_on_secrets`). Anything flagged is reported and **never pushed**.
-- To report a vulnerability, open a private advisory on GitHub or email the maintainer — do not post keys in issues.
+- To report a vulnerability, use GitHub's private vulnerability reporting for this repository when available. Do not post credentials, exploit details or private repository data in public issues.
 
 ## License
 

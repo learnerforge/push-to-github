@@ -28,18 +28,18 @@ Initial conservative targets (to be validated on representative hardware; these 
 | Resource | Target |
 |---|---|
 | Content scan read buffer | at most 1 MiB per file, strict bytes |
-| Total content bytes per repo | configurable hard budget; default proposed 64 MiB |
-| Candidate files per repo | configurable hard cap; default proposed 20,000 |
+| Total content bytes per repo | 64 MiB hard budget (configurable) |
+| Candidate files per repo | 20,000 hard cap |
 | Per-file scan time | bounded; avoid untrusted regex execution |
 | Git/GH subprocess timeout | explicit per operation |
-| Captured subprocess output | bounded with truncation indicator |
+| Captured subprocess output | 4 MiB per stdout/stderr stream; truncation fails the command |
 | File-history walk | bounded commit count and output |
-| GUI worker count | small fixed maximum (proposed 2) |
-| GUI event queue | bounded; coalesce refresh/status events |
-| Journal tail read | bounded by bytes/lines |
-| Watcher state | bounded; avoid full-tree snapshots every poll |
+| GUI worker count | existing worker strategy; per-repo parallel mutation is not enabled |
+| GUI event queue | 1,000 queued events; at most 100 handled per 100 ms pump |
+| Journal tail read | 128 KiB / 1,000 lines |
+| Watcher state | 10,000 files / 50,000 directories / depth 16; incomplete snapshots suppress triggers |
 
-Values marked proposed must be benchmarked and then placed in validated config with documented defaults.
+These are implementation caps, not measured performance guarantees. Benchmark on representative hardware before changing them.
 
 ## 4. Memory interpretation
 
@@ -55,24 +55,24 @@ Measure:
 
 ## 5. Watcher
 
-Current polling watcher recursively walks every file every interval and stores a full path-to-(mtime,size) dictionary. This has O(number of files) work and memory each cycle.
+The watcher uses a bounded polling fallback: at most 10,000 files, 50,000 directories and depth 16. It skips hidden trees, symlinks and common generated dependency/build directories. Incomplete snapshots suppress automatic triggers until a complete baseline is available.
 
 Target behaviour:
-- use native filesystem notifications where feasible, or a bounded polling fallback;
+- use native filesystem notifications where feasible; the bounded polling fallback is implemented;
 - ignore Git internal directories and generated URGithub data;
-- debounce bursts;
+- debounce bursts; the timer restarts whenever another change is observed;
 - coalesce duplicate events;
 - prevent a watcher-triggered run from overlapping another run;
 - recover from missed events with periodic bounded reconciliation;
-- expose watcher errors and overflow.
+- expose watcher errors and overflow; overflow/incomplete snapshots pause automatic triggers.
 
 A watcher event is only a trigger. It is not permission to sync.
 
 ## 6. Subprocess execution
 
-Centralize subprocess execution with:
+Subprocess execution now uses concurrent pipe-drain threads with:
 - timeout;
-- output byte cap;
+- 4 MiB per-stream in-memory output cap;
 - encoding policy;
 - return code;
 - timeout/missing-executable flags;

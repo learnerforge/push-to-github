@@ -494,9 +494,9 @@ class Discovery:
         if self.owner:
             result = gitops.run_gh(["repo", "clone", f"{self.owner}/{name}", str(target)], timeout=180)
             if result.returncode != 0:
-                result = gitops.run_git(["clone", url, str(target)], timeout=180)
+                result = gitops.run_git(["clone", safe_url, str(target)], timeout=180)
         else:
-            result = gitops.run_git(["clone", url, str(target)], timeout=180)
+            result = gitops.run_git(["clone", safe_url, str(target)], timeout=180)
         if result.returncode != 0:
             self.log.warning(
                 "[%s] clone failed (exit code %s)", name, result.returncode
@@ -504,6 +504,7 @@ class Discovery:
             self._j("clone", "failed", {"exit_code": result.returncode}, repo=name)
             return
         entry["path"] = str(target)
+        entry["url"] = safe_url.removesuffix(".git")
         entry["status"] = "active"
         entry["last_seen"] = utcnow()
         self.event("cloned", name)

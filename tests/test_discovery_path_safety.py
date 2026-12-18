@@ -95,6 +95,29 @@ class DiscoveryPathSafetyTests(unittest.TestCase):
             self.assertNotIn("secret", repr(args))
             self.assertNotIn("private", repr(args))
 
+    def test_clone_uses_and_stores_credential_free_remote_url(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            workspace = root / "managed"
+            workspace.mkdir()
+            discovery = self.make_discovery(workspace, root / "deleted")
+            discovery.owner = ""
+            url = "https://user:secret@github.com/owner/demo.git?token=private"
+            entry = {"url": url}
+            target = workspace / "demo"
+            success = SimpleNamespace(returncode=0, stdout="", stderr="", stdout_truncated=False)
+
+            with patch("urgithub_core.discovery.gitops.run_git", return_value=success) as run_git:
+                discovery._clone("demo", url, target, entry)
+
+            args = run_git.call_args.args[0]
+            self.assertEqual(args, [
+                "clone", "https://github.com/owner/demo.git", str(target)
+            ])
+            self.assertEqual(entry["url"], "https://github.com/owner/demo")
+            self.assertNotIn("secret", repr(args))
+            self.assertNotIn("private", repr(args))
+
     def test_repository_name_validation_rejects_path_traversal(self):
         self.assertTrue(Discovery._safe_repo_name("valid-repo_1.0"))
         self.assertFalse(Discovery._safe_repo_name("../outside"))

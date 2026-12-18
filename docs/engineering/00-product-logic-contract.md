@@ -114,10 +114,10 @@ Any changed precondition transitions to `STALE`; any policy failure transitions 
 
 A push is permitted only when every predicate is true:
 
-- canonical worktree identity matches the registered repository;
+- canonical worktree root matches the registered path and is contained inside the managed workspace;
 - repository is a valid worktree and not quarantined;
 - intended remote is explicit, sanitized and unchanged;
-- branch is a valid named branch (not detached HEAD);
+- branch is a valid named branch (not detached HEAD), and its tracking ref is exactly `origin/<current-branch>`;
 - current full HEAD SHA equals the validated SHA;
 - index and worktree are in the exact state accepted by the policy;
 - scan is complete for all content that could enter the pushed commit;
@@ -127,7 +127,7 @@ A push is permitted only when every predicate is true:
 - provider permission is positively confirmed where the provider supports it; unknown is not allowed;
 - no other URGithub run owns the relevant lock;
 - explicit refspec source is the approved full SHA and destination is the approved branch;
-- immediately after push, the remote ref is queried and equals the exact approved SHA.
+- immediately after push, the remote ref is queried and equals the exact approved SHA, including reconciliation after a non-zero/timeout push response.
 
 If any condition cannot be established, do not push. Do not downgrade unknown to allowed.
 

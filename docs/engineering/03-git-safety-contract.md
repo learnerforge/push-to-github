@@ -32,9 +32,9 @@ A future explicit user-directed feature may be considered separately, but it is 
 
 A push is allowed only if all conditions hold:
 
-1. Repository identity is verified: canonical worktree path and Git top-level match the registry entry.
+1. Repository identity is verified: canonical Git worktree root matches the registry entry, is contained inside the managed workspace, and is not a symlink path.
 2. Remote identity is explicit and matches the intended configured origin. Embedded credentials in remote URLs are rejected/redacted.
-3. Branch/ref is explicit; detached HEAD is not pushed automatically.
+3. Branch/ref is explicit; detached HEAD is not pushed automatically. The tracking ref must be exactly `origin/<current-branch>`; tracking another remote or branch is blocked.
 4. Current HEAD is a full object ID and equals the HEAD validated by the current operation plan.
 5. The scan completed successfully and was not truncated in any security-relevant way.
 6. Working tree and index match the validated snapshot, unless a policy-authorized commit was created from the exact scanned state.
@@ -63,7 +63,7 @@ Recommended sequence:
 9. Verify remote ref now points to the pushed SHA (or a documented fast-forward descendant if concurrency policy permits).
 10. Journal exact before/after/pushed SHA and terminal status.
 
-The current implementation revalidates the scanned HEAD, branch, origin, upstream and clean worktree, then pushes an explicit full-SHA refspec for the current branch and verifies the remote ref. Push-all-branches is blocked because each branch requires independent validation. The shutdown path is a safe skip and runs no Git push.
+The current implementation binds scan evidence to the canonical worktree path, requires the Git top-level to match that path and the path to remain inside the managed workspace, revalidates HEAD, branch, origin, upstream ref/SHA and clean worktree immediately before push, then pushes an explicit full-SHA refspec and verifies the remote ref. If the push response is ambiguous, it queries the remote before deciding whether the exact SHA landed. Push-all-branches is blocked because each branch requires independent validation. The shutdown path is a safe skip and runs no Git push.
 
 ## 5. Pull and merge policy
 

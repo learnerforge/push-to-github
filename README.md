@@ -37,10 +37,10 @@ URGithub exists to make that entire category of work **automatic and safe** — 
 
 **URGithub is the safety layer between your filesystem and GitHub.**
 
-It monitors your `repos in github` workspace with bounded polling, discovers repositories, performs a **23-point inspection**, blocks incomplete or unsafe scans, synchronizes eligible repositories, and writes a human-readable HTML report.
+It monitors your `repos in github` workspace with bounded polling, discovers repositories, performs bounded repository and security inspection, blocks incomplete or unsafe scans, fast-forwards eligible clean repositories, pushes only previously created and validated commits, and writes a human-readable HTML report.
 
 ```
-DISCOVER → SCAN → SECURITY → VALIDATE → SYNC → COMMIT → PUSH → JOURNAL → REPORT
+DISCOVER → SCAN → VALIDATE → FAST-FORWARD SYNC → EXACT-SHA PUSH → REMOTE VERIFY → JOURNAL → REPORT
 ```
 
 Startup, scheduled, file-change and manual triggers enter the shared runner and safety gates. The shutdown trigger is intentionally a safe skip: it performs no repository operation. Normal pushes require a complete working-tree and outgoing-history scan, exact-SHA push refspecs, state revalidation and remote-ref verification.
@@ -125,8 +125,8 @@ python urgithub.py
 | | |
 |---|---|
 | ◆ **Automatic discovery** | Finds every repo under `repos in github\` and reconciles it against `gh repo list`. On the first run it **clones your entire GitHub account** — private repos and forks included (unless `skip_forks`). |
-| ▲ **Secret detection** | Scans file **names and contents** for keys, tokens and passwords. A secret stops that repo cold — nothing with a `.env` or a hard-coded key ever gets pushed. |
-| ⟳ **Automatic sync** | Fetch → fast-forward-only pull → commit (per policy) → push. Safe by construction: never `reset`, `--force`, `rebase` or `clean`. |
+| ▲ **Secret detection** | Scans configured filename/content patterns and outgoing commit history. Findings, incomplete coverage and uninspectable outgoing blobs block push. This is pattern-based detection, not a guarantee that every secret is found; binary files are not text-scanned and Git LFS pointers block push. |
+| ⟳ **Automatic sync** | Fetch → fast-forward-only integration → exact-SHA push of an existing, fully validated clean commit → remote-ref verification. Dirty-worktree auto-commit is disabled. Never `reset`, `--force`, `rebase` or `clean`. |
 | ⇉ **Divergence protection** | If the local and remote histories diverged, the repo is **blocked** instead of clobbered. You review, you decide. |
 | ▤ **HTML reports** | A dark, GitHub-themed activity report after **every** run — cards, timeline, per-repo details, and per-file last-commit dates. |
 | ◷ **Startup / scheduled** | Windows Task Scheduler runs it at logon and on a repeating timer. Shutdown-triggered pushing is disabled. |

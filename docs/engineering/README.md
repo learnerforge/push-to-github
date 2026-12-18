@@ -29,7 +29,8 @@ The following safeguards are implemented and tracked in [implementation status](
 
 - OS-managed advisory global locking on POSIX and Windows; no age-based lock stealing.
 - Shutdown pushing is disabled. The trigger is a safe skip, configuration is migrated off, and the scheduler installer removes legacy shutdown tasks.
-- Normal push revalidates full HEAD SHA, branch, sanitized origin, upstream SHA and clean worktree; it pushes an explicit full-SHA refspec and verifies the remote branch.
+- Scan evidence is bound to the canonical Git worktree root inside the managed workspace; discovery refuses to quarantine registry paths outside that workspace.
+- Normal push revalidates full HEAD SHA, branch, sanitized origin, exact `origin/<branch>` upstream ref/SHA and clean worktree immediately before mutation; it pushes an explicit full-SHA refspec and reconciles the remote branch even after an ambiguous push response.
 - GitHub remotes require confirmed push permission. Unknown permission fails closed.
 - Outgoing commit history is scanned by commit and blob, including intermediate versions later deleted; history and blob budgets are enforced.
 - Working-tree content reads use strict byte limits and a total repository content budget; candidate enumeration is capped.

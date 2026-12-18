@@ -74,6 +74,24 @@ def _folder_open_command(path, platform=None):
     return ["xdg-open", str(path)]
 
 
+def open_path(path, platform=None):
+    """Open a file or folder with the current operating system's shell."""
+    command = _folder_open_command(path, platform)
+    if command is None:
+        opener = getattr(os, "startfile", None)
+        if opener is None:
+            raise OSError("native Windows shell opener is unavailable")
+        opener(str(path))
+        return
+    subprocess.Popen(
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+    )
+
+
 class ControlCenter:
     def __init__(self, cfg, log, root=None):
         import tkinter as tk
@@ -454,7 +472,7 @@ class ControlCenter:
     def _open_report(self):
         html = self.cfg.paths.report_html
         if html.exists():
-            os.startfile(str(html))
+            open_path(html)
         else:
             self._log("No report.html yet — run a scan or sync first")
 
@@ -566,17 +584,7 @@ class ControlCenter:
         path = selected[1].get("path", "")
         if path and Path(path).is_dir():
             try:
-                command = _folder_open_command(path)
-                if command is None:
-                    os.startfile(path)
-                else:
-                    subprocess.Popen(
-                        command,
-                        stdin=subprocess.DEVNULL,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        close_fds=True,
-                    )
+                open_path(path)
             except (OSError, AttributeError) as exc:
                 self._log(f"Could not open folder for {selected[0]}: {exc}")
         else:
@@ -867,7 +875,7 @@ class ControlCenter:
     def _open_log_file(self):
         path = self.cfg.paths.logs / "application.log"
         if path.exists():
-            os.startfile(str(path))
+            open_path(path)
         else:
             self._log("No application.log yet.")
 
@@ -916,8 +924,8 @@ class ControlCenter:
             link.bind("<Button-1>", lambda _e, u=url: webbrowser.open(u))
         buttons = tk.Frame(frame, bg=BG)
         buttons.pack(fill="x", pady=(10, 0))
-        tk.Button(buttons, text="Open base folder", command=lambda: os.startfile(str(self.cfg.paths.base_location))).pack(side="left", padx=3)
-        tk.Button(buttons, text="Open docs folder", command=lambda: os.startfile(str(Path(__file__).resolve().parent.parent / "docs"))).pack(side="left", padx=3)
+        tk.Button(buttons, text="Open base folder", command=lambda: open_path(self.cfg.paths.base_location)).pack(side="left", padx=3)
+        tk.Button(buttons, text="Open docs folder", command=lambda: open_path(Path(__file__).resolve().parent.parent / "docs")).pack(side="left", padx=3)
 
 
 def run_control_center():

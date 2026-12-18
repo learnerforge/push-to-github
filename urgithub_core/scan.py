@@ -599,6 +599,13 @@ class Scanner:
                         "commit": commit_id, "file": relative,
                         "kind": "oversize", "bytes": blob_size,
                     })
+                    # An oversized blob is not content-inspected. If the user
+                    # disables the size block, it must still not become an
+                    # implicit pass for secret scanning.
+                    result.history_scan_complete = False
+                    result.history_warnings.append(
+                        "outgoing blob exceeds configured content inspection limit"
+                    )
                     continue
                 if blob_size > byte_cap:
                     result.history_scan_complete = False

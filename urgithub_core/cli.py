@@ -26,7 +26,7 @@ def build_parser():
     parser.add_argument("--startup", action="store_true", help="startup trigger (full pipeline)")
     parser.add_argument("--scan", action="store_true", help="manual scan only")
     parser.add_argument("--sync", action="store_true", help="manual full sync (scan -> validate -> sync -> report)")
-    parser.add_argument("--shutdown", action="store_true", help="quick push before shutdown")
+    parser.add_argument("--shutdown", action="store_true", help="safe shutdown trigger; pushing is disabled until validated handoff exists")
     parser.add_argument("--status", action="store_true", help="show registration and repo status")
     parser.add_argument("--verify", action="store_true", help="verify all registry entries")
     parser.add_argument("--repos", action="store_true", help="list managed repositories")

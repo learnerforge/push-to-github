@@ -131,6 +131,8 @@ def _run_pipeline(log, journal, run_id, trigger, paths, cfg, interactive):
             registry.save()
             events += _sync_events(sync_results, registry)
             outcome = _outcome(sync_results)
+        else:
+            outcome = _scan_outcome(scan_results)
 
     duration = time.time() - started
     drift = _drift_warnings(cfg)
@@ -165,6 +167,28 @@ def _outcome(results):
     if any(r.action in ("pushed", "committed") for r in results):
         return "ok"
     return "clean"
+
+
+def _scan_outcome(results):
+    """Return a truthful outcome for a scan-only run.
+
+    A scan with findings or incomplete coverage is not a clean/successful
+    security result. Findings are not execution failures, so they are partial.
+    """
+    if any(
+        not result.scan_complete
+        or not result.history_scan_complete
+        or result.secrets
+        or result.oversize
+        or result.history_findings
+        for result in results
+    ):
+        return "partial"
+    if any(result.status in ("INCOMPLETE", "AUTH_FAIL", "NO_REMOTE", "NO_PERMISSION",
+                             "DIVERGED", "MISSING", "NOT_GIT", "QUARANTINED")
+           for result in results):
+        return "partial"
+    return "ok"
 
 
 def run_trigger(trigger, interactive=None):
@@ -218,7 +242,7 @@ def run_trigger(trigger, interactive=None):
             interactive = trigger in INTERACTIVE_TRIGGERS
         try:
             outcome = _run_pipeline(log, journal, run_id, trigger, paths, cfg, interactive)
-            return 0
+            return 1 if outcome == "failed" else 0
         except Exception as exc:
             outcome = "failed"
             log.exception("Run failed [%s]: %s", trigger, exc)

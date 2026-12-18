@@ -201,7 +201,7 @@ class LogicRegressionTests(unittest.TestCase):
                     ScanResult(
                         "demo", branch="main", head_sha=sha,
                         remote_url="https://github.com/example/repo.git",
-                        upstream_sha=upstream, has_upstream=True,
+                        upstream_sha=upstream, upstream_ref="origin/main", has_upstream=True,
                         ahead=1, behind=0, status="READY",
                     ),
                     False,

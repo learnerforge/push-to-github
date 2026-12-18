@@ -1,0 +1,120 @@
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from urgithub_core import runner, scheduler
+from urgithub_core.gui import open_path
+from urgithub_core.scan import ScanResult, Scanner, validate_result
+
+
+def git(path, *args):
+    return subprocess.run(
+        ["git", *args], cwd=path, check=True,
+        capture_output=True, text=True,
+    ).stdout.strip()
+
+
+class LogicRegressionTests(unittest.TestCase):
+    def test_scheduler_platform_detection_is_defined(self):
+        self.assertEqual(scheduler._is_windows(), os.name == "nt")
+
+    def test_manual_scan_with_incomplete_coverage_is_not_clean(self):
+        result = ScanResult("demo", scan_complete=False, status="INCOMPLETE")
+        self.assertEqual(runner._scan_outcome([result]), "partial")
+
+    def test_manual_scan_with_secret_findings_is_not_clean(self):
+        result = ScanResult("demo", secrets=[".env"], status="READY")
+        self.assertEqual(runner._scan_outcome([result]), "partial")
+
+    def test_manual_scan_without_findings_is_successful_not_sync_clean(self):
+        result = ScanResult("demo", scan_complete=True, history_scan_complete=True, status="READY")
+        self.assertEqual(runner._scan_outcome([result]), "ok")
+
+    def test_pipeline_failure_returns_nonzero_exit_code(self):
+        cfg = SimpleNamespace(
+            registered=True,
+            load_error=None,
+            paths=SimpleNamespace(
+                run_lock=Path("unused-run.lock"),
+                journal=Path("unused-journal.jsonl"),
+                base_location=Path("."),
+                ensure_all=lambda: None,
+            ),
+        )
+        journal = Mock()
+        journal.open_run.return_value = "failed-run"
+        lock = Mock()
+        lock.acquire.return_value = True
+        with patch.object(runner.Config, "load", return_value=cfg), \
+             patch.object(runner, "setup_logging", return_value=Mock()), \
+             patch.object(runner, "Journal", return_value=journal), \
+             patch.object(runner, "RunLock", return_value=lock), \
+             patch.object(runner, "_light_env_check", return_value=(True, True, True)), \
+             patch.object(runner, "_run_pipeline", return_value="failed"):
+            result = runner.run_trigger("manual")
+        self.assertNotEqual(result, 0)
+        journal.close_run.assert_called_once_with("failed-run", "manual", "failed")
+        lock.release.assert_called_once()
+
+    def test_oversized_outgoing_blob_makes_history_incomplete_even_if_size_block_disabled(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            repo = root / "repo"
+            remote = root / "remote.git"
+            repo.mkdir()
+            git(root, "init", "--bare", "--initial-branch=main", str(remote))
+            git(repo, "init", "--initial-branch=main")
+            git(repo, "config", "user.name", "URGithub Test")
+            git(repo, "config", "user.email", "urgithub-test@example.invalid")
+            (repo / "README.md").write_text("baseline\n", encoding="utf-8")
+            git(repo, "add", "README.md")
+            git(repo, "commit", "-m", "baseline")
+            git(repo, "remote", "add", "origin", str(remote))
+            git(repo, "push", "-u", "origin", "main")
+            base_sha = git(repo, "rev-parse", "HEAD")
+
+            (repo / "large.bin").write_bytes(b"A" * (1024 * 1024 + 1))
+            git(repo, "add", "large.bin")
+            git(repo, "commit", "-m", "add large file")
+            head_sha = git(repo, "rev-parse", "HEAD")
+
+            cfg = {
+                "github_owner": "auto",
+                "environment_snapshot": {},
+                "security": {
+                    "patterns": [],
+                    "content_patterns": ["SECRET_VALUE"],
+                    "allow_files": [],
+                    "max_scan_bytes": 4096,
+                    "max_total_scan_bytes": 8 * 1024 * 1024,
+                },
+                "limits": {
+                    "max_file_mb": 1,
+                    "warn_file_mb": 1,
+                    "block_on_oversize": False,
+                },
+            }
+            scanner = Scanner(cfg, journal=Mock(), log=Mock(), run_id="test", trigger="test")
+            result = ScanResult("demo")
+            scanner._scan_outgoing_history(repo, base_sha, head_sha, result)
+
+            self.assertFalse(result.history_scan_complete)
+            ok, reason = validate_result(result, cfg)
+            self.assertFalse(ok)
+            self.assertIn("incomplete", reason)
+
+    def test_open_path_uses_platform_adapter(self):
+        with patch("urgithub_core.gui.subprocess.Popen") as popen:
+            open_path("/tmp/urgithub-report.html", platform="linux")
+        popen.assert_called_once()
+        args, kwargs = popen.call_args
+        self.assertEqual(args[0], ["xdg-open", "/tmp/urgithub-report.html"])
+        self.assertIs(kwargs["stdin"], subprocess.DEVNULL)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -65,6 +65,15 @@ class _WidgetHandler(logging.Handler):
             pass
 
 
+def _folder_open_command(path, platform=None):
+    platform = platform or sys.platform
+    if platform.startswith("win"):
+        return None
+    if platform == "darwin":
+        return ["open", str(path)]
+    return ["xdg-open", str(path)]
+
+
 class ControlCenter:
     def __init__(self, cfg, log, root=None):
         import tkinter as tk
@@ -556,7 +565,20 @@ class ControlCenter:
             return
         path = selected[1].get("path", "")
         if path and Path(path).is_dir():
-            os.startfile(path)
+            try:
+                command = _folder_open_command(path)
+                if command is None:
+                    os.startfile(path)
+                else:
+                    subprocess.Popen(
+                        command,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        close_fds=True,
+                    )
+            except (OSError, AttributeError) as exc:
+                self._log(f"Could not open folder for {selected[0]}: {exc}")
         else:
             self._log(f"Folder missing for {selected[0]}.")
 

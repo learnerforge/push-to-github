@@ -145,6 +145,19 @@ class OutgoingHistoryTests(unittest.TestCase):
         self.assertEqual(result.action, "blocked")
         self.assertIn("changed after scan", result.reason)
 
+    def test_unknown_github_push_permission_blocks_mutation(self):
+        result = ScanResult(
+            "demo",
+            remote_url="https://github.com/example/repo.git",
+            remote_configured=True,
+            remote_reachable=True,
+            permission="UNKNOWN",
+            status="READY",
+        )
+        ok, reason = validate_result(result, self.config())
+        self.assertFalse(ok)
+        self.assertIn("permission", reason)
+
     def test_incomplete_history_validation_blocks_sync(self):
         result = ScanResult("demo", history_scan_complete=False, status="INCOMPLETE")
         ok, reason = validate_result(result, {"security": {}, "limits": {}})

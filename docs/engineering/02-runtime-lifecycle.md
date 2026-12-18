@@ -91,9 +91,9 @@ If a precondition differs, mark the plan stale, rescan, and do not proceed using
 
 Recommended precedence:
 - `failed`: one or more execution/infrastructure failures;
-- `partial`: at least one blocked repo or incomplete scan, with other work possibly successful;
-- `ok`: at least one successful mutation and no failure/block;
-- `clean`: all eligible repos are already synchronized or safely skipped by explicit policy;
+- `partial`: at least one blocked repo, policy skip, or incomplete scan, with other work possibly successful;
+- `ok`: at least one successful mutation and no failure/block/skip;
+- `clean`: all eligible repos are already synchronized and no operation was blocked or skipped;
 - `aborted`: global preflight/config/lock/lifecycle failure.
 
 Do not classify a report-generation failure as a Git push failure. Preserve both dimensions in run metadata.

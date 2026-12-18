@@ -159,7 +159,7 @@ def _run_pipeline(log, journal, run_id, trigger, paths, cfg, interactive):
 def _outcome(results):
     if any(r.action == "failed" for r in results):
         return "failed"
-    if any(r.action == "blocked" for r in results):
+    if any(r.action in ("blocked", "skipped") for r in results):
         return "partial"
     if any(r.action in ("pushed", "committed") for r in results):
         return "ok"

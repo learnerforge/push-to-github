@@ -15,6 +15,7 @@ MAX_OUTGOING_HISTORY_SECONDS = 120
 @dataclass
 class ScanResult:
     repo: str
+    repo_path: str = ""
     branch: str = ""
     head_sha: str = ""
     remote_url: str = ""
@@ -56,6 +57,7 @@ class ScanResult:
     def to_dict(self):
         return {
             "repo": self.repo,
+            "repo_path": self.repo_path,
             "branch": self.branch,
             "head_sha": self.head_sha,
             "remote_url": self.remote_url,
@@ -307,8 +309,28 @@ class Scanner:
             return ScanResult(name, status="QUARANTINED")
         if registry_status in ("deleted", "missing", "LOCAL_MISSING"):
             return ScanResult(name, status="MISSING")
+        try:
+            resolved_path = path.resolve(strict=True)
+        except OSError:
+            return ScanResult(
+                name, status="MISSING", scan_complete=False,
+                scan_warnings=["registered repository path could not be resolved"],
+            )
+
+        workspace = getattr(getattr(self.cfg, "paths", None), "repos", None)
+        if workspace is not None:
+            try:
+                resolved_workspace = Path(workspace).resolve(strict=True)
+                resolved_path.relative_to(resolved_workspace)
+            except (OSError, ValueError):
+                return ScanResult(
+                    name, repo_path=str(resolved_path), status="OUTSIDE_WORKSPACE",
+                    scan_complete=False,
+                    scan_warnings=["repository path is outside the managed workspace"],
+                )
+
         if not path.is_dir() or not (path / ".git").exists():
-            return ScanResult(name, status="MISSING")
+            return ScanResult(name, repo_path=str(resolved_path), status="MISSING")
 
         result = self._inspect(name, path)
         self._j(
@@ -321,6 +343,13 @@ class Scanner:
 
     def _inspect(self, name, path):
         r = ScanResult(name)
+        try:
+            r.repo_path = str(path.resolve(strict=True))
+        except OSError:
+            r.scan_complete = False
+            r.status = "MISSING"
+            r.scan_warnings.append("repository path could not be resolved")
+            return r
         if self.invalid_content_patterns:
             r.scan_complete = False
             r.scan_warnings.append("invalid security scanner configuration")
@@ -331,10 +360,25 @@ class Scanner:
             )
 
         chk = gitops.run_git(["rev-parse", "--git-dir"], cwd=path, timeout=15)
-        if chk.returncode != 0:
+        top = gitops.run_git(["rev-parse", "--show-toplevel"], cwd=path, timeout=15)
+        if (
+            chk.returncode != 0 or chk.stdout_truncated
+            or top.returncode != 0 or top.stdout_truncated
+        ):
             r.status = "NOT_GIT"
             r.scan_complete = False
             r.scan_warnings.append("Git worktree verification failed")
+            return r
+        try:
+            if not Path(top.stdout.strip()).samefile(path):
+                r.status = "NOT_GIT"
+                r.scan_complete = False
+                r.scan_warnings.append("registered path is not the Git worktree root")
+                return r
+        except OSError:
+            r.status = "NOT_GIT"
+            r.scan_complete = False
+            r.scan_warnings.append("Git worktree root identity could not be verified")
             return r
 
         br = gitops.run_git(["symbolic-ref", "--short", "HEAD"], cwd=path, timeout=15)
@@ -811,6 +855,6 @@ def validate_result(result, cfg):
         return False, "no push permission"
     if result.status == "NO_REMOTE":
         return False, "no remote configured"
-    if result.status in ("MISSING", "NOT_GIT", "QUARANTINED"):
+    if result.status in ("MISSING", "NOT_GIT", "QUARANTINED", "OUTSIDE_WORKSPACE"):
         return False, result.status.lower()
     return True, ""

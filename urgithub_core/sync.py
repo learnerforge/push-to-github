@@ -78,6 +78,24 @@ class SyncEngine:
         path = Path(entry.get("path", "")) if entry else None
         if not path or not path.is_dir():
             return SyncResult(scan.repo, action="blocked", reason="missing")
+        try:
+            resolved_path = path.resolve(strict=True)
+        except OSError:
+            return SyncResult(scan.repo, action="blocked", reason="repository path could not be resolved")
+        if scan.repo_path and resolved_path != Path(scan.repo_path):
+            return SyncResult(
+                scan.repo, action="blocked",
+                reason="registry repository path changed after scan",
+            )
+        workspace = getattr(getattr(self.cfg, "paths", None), "repos", None)
+        if workspace is not None:
+            try:
+                resolved_path.relative_to(Path(workspace).resolve(strict=True))
+            except (OSError, ValueError):
+                return SyncResult(
+                    scan.repo, action="blocked",
+                    reason="repository path is outside the managed workspace",
+                )
 
         ok, reason = validate_result(scan, self.cfg)
         if not ok:

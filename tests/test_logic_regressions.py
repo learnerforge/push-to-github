@@ -22,6 +22,44 @@ class LogicRegressionTests(unittest.TestCase):
     def test_scheduler_platform_detection_is_defined(self):
         self.assertEqual(scheduler._is_windows(), os.name == "nt")
 
+    def test_scan_outside_managed_workspace_is_incomplete(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            workspace = root / "managed"
+            outside = root / "outside"
+            workspace.mkdir()
+            outside.mkdir()
+            (outside / ".git").mkdir()
+
+            class ConfigWithWorkspace(dict):
+                paths = SimpleNamespace(repos=workspace)
+
+            scanner = Scanner(
+                ConfigWithWorkspace({
+                    "security": {"patterns": [], "content_patterns": []},
+                    "limits": {},
+                }),
+                journal=Mock(), log=Mock(), run_id="test", trigger="test",
+            )
+            result = scanner.scan_repo("outside", {"path": str(outside), "status": "active"})
+            self.assertEqual(result.status, "OUTSIDE_WORKSPACE")
+            self.assertFalse(result.scan_complete)
+
+    def test_sync_blocks_when_registry_path_differs_from_scanned_path(self):
+        from urgithub_core.sync import SyncEngine
+
+        with tempfile.TemporaryDirectory() as temp:
+            engine = SyncEngine(
+                cfg={"security": {}, "limits": {}, "commit_policy": {}, "push": {}},
+                journal=Mock(), log=Mock(), run_id="test", trigger="test",
+            )
+            scan = ScanResult("demo", repo_path="/different/repository", status="READY")
+            with patch.object(engine, "_perform") as perform:
+                result = engine.sync_repo(scan, {"path": temp, "auto_commit": False})
+            self.assertEqual(result.action, "blocked")
+            self.assertIn("path changed", result.reason)
+            perform.assert_not_called()
+
     def test_manual_scan_with_incomplete_coverage_is_not_clean(self):
         result = ScanResult("demo", scan_complete=False, status="INCOMPLETE")
         self.assertEqual(runner._scan_outcome([result]), "partial")

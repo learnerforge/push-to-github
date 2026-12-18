@@ -2,7 +2,7 @@
 
 **Status:** active engineering contract; implementation evidence is tracked in IMPLEMENTATION-STATUS.md  
 **Applies to:** the current Python desktop/CLI application and all future implementations  
-**Authority:** this folder is the engineering decision record. Existing `docs/spec/` pages describe historical behaviour and must be reconciled with this contract before they are treated as authoritative.
+**Authority:** this folder is the current engineering decision record. The product/logic contract is the highest-level product authority. Existing `docs/spec/` pages are historical and must not override this contract.
 
 ## Purpose
 
@@ -25,24 +25,22 @@ URGithub discovers and scans local Git repositories, synchronizes eligible clean
 
 The repository currently uses Python standard-library modules, Git CLI, GitHub CLI, JSON configuration/registry, JSONL journal, HTML reports, Tkinter GUI, Windows Task Scheduler and a polling watcher.
 
-The following safeguards are implemented:
+The following safeguards are implemented and tracked in [implementation status](IMPLEMENTATION-STATUS.md):
 
 - OS-managed advisory global locking on POSIX and Windows; no age-based lock stealing.
 - Shutdown pushing is disabled. The trigger is a safe skip, configuration is migrated off, and the scheduler installer removes legacy shutdown tasks.
 - Normal push revalidates full HEAD SHA, branch, sanitized origin, upstream SHA and clean worktree; it pushes an explicit full-SHA refspec and verifies the remote branch.
 - GitHub remotes require confirmed push permission. Unknown permission fails closed.
-- Outgoing commit history is scanned by commit and blob, including intermediate versions later deleted. History limits are 1,000 commits, 5,000 changed blobs and 64 MiB total.
-- Working-tree content reads use strict per-file byte limits and a 64 MiB total repository content budget; candidate enumeration is capped at 20,000 paths.
-- Common catastrophic regex patterns are rejected. Broad allowlist globs produce visible warnings.
-- Git/GitHub subprocess output is streamed through concurrent pipe readers and capped to 4 MiB per stream in memory.
-- Journal tail reads, GUI event queue and watcher snapshots have explicit bounds.
-- Config/registry files are capped at 1 MiB / 8 MiB. Corrupt or oversized files are preserved, mutations are blocked, and valid writes use atomic replacement plus fsync.
-- Run closure and lock release are guaranteed through cleanup; partial work is reported as partial.
+- Outgoing commit history is scanned by commit and blob, including intermediate versions later deleted; history and blob budgets are enforced.
+- Working-tree content reads use strict byte limits and a total repository content budget; candidate enumeration is capped.
+- Git/GitHub subprocess output, journal tail reads, GUI event queue and watcher snapshots have explicit bounds.
+- Corrupt/oversized config or registry files are preserved; valid writes use atomic replacement and fsync.
+- Run closure and lock release are handled through cleanup; partial work is reported as partial.
 
 Important remaining gaps:
 
-- Dirty-worktree auto-commit and push-all-branches are blocked pending staged-index/per-branch validation.
-- Binary files are not content-scanned; Git LFS pointers block push until LFS object inspection exists.
+- Dirty-worktree auto-commit and push-all-branches are blocked pending independent staged-index/per-branch validation.
+- Binary files are not content-scanned; Git LFS pointers and uninspectable objects block push.
 - The watcher is a bounded polling fallback, not a native filesystem event watcher.
 - Regex safeguards are conservative heuristics, not a hard execution-time sandbox.
 - Schema versioning, richer config/registry recovery UI, and broader worktree/submodule integration tests remain.
@@ -50,19 +48,22 @@ Important remaining gaps:
 - The scheduler adapter is Windows-only; Linux/macOS scheduling is external.
 - Installer, upgrade/uninstall, signed release and measured performance benchmarks remain outstanding.
 
-See [implementation status](IMPLEMENTATION-STATUS.md). A documented target is not evidence of implementation; only the test evidence recorded there should be treated as verified.
+A documented target is not proof of implementation. Only evidence in [implementation status](IMPLEMENTATION-STATUS.md) and actual CI/test results should be treated as verified.
 
 ## Required implementation order
 
-1. Keep safety contracts and implementation status synchronized.
-2. Complete remaining scanner and persistence hardening.
-3. Add per-repository locks before any parallel execution.
-4. Finish GUI runtime/visual verification and recovery UX.
-5. Add installer, upgrade/uninstall and measured performance benchmarks.
-6. Release only after all release gates pass.
+1. Reconcile documentation and preserve a single authoritative logic contract.
+2. Map every invariant to current code and a regression test.
+3. Close critical/high logic gaps; tests must fail before the fix and pass after.
+4. Complete scanner, persistence and Git edge-case coverage.
+5. Add per-repository locking before any parallel execution.
+6. Finish GUI runtime/visual verification and recovery UX.
+7. Add installer, upgrade/uninstall and measured performance benchmarks.
+8. Release only after all gates pass.
 
 ## Document map
 
+- [Product and logic contract](00-product-logic-contract.md)
 - [System architecture](01-system-architecture.md)
 - [Runtime lifecycle and state machines](02-runtime-lifecycle.md)
 - [Git mutation and push safety](03-git-safety-contract.md)
@@ -72,6 +73,7 @@ See [implementation status](IMPLEMENTATION-STATUS.md). A documented target is no
 - [Verification and test strategy](07-testing-verification.md)
 - [Implementation plan and release gates](08-implementation-plan.md)
 - [Current implementation status and CI evidence](IMPLEMENTATION-STATUS.md)
+- [Historical specification index](../spec/README.md)
 
 ## Change control
 

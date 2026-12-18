@@ -19,7 +19,7 @@ The unittest suite currently covers:
 - stale HEAD rejection and fast-forward result reporting;
 - GitHub push permission fail-closed behavior;
 - managed-workspace path containment, repository-name validation and safe rename/quarantine behavior;
-- credential removal from stored/rendered remote URLs;
+- credential removal from stored/rendered remote URLs and clone/rename Git commands;
 - binary/non-UTF-8 outgoing blobs fail-closed behavior;
 - bounded subprocess output and timeout handling;
 - bounded journal tail reads and GUI event queue;
@@ -33,7 +33,7 @@ The workflow runs Python 3.11, 3.12, 3.13, 3.14 and 3.15 on Ubuntu, Windows and 
 
 For baseline commit 06ffe17d61174f9f3d1f813d391422786de33fbb, all 15 Python jobs, Gitleaks 8.30.1 and CodeQL Advanced v4 passed.
 
-Current code HEAD is 071ba75c3afe4a847c4af542092c5ebb48c1faa5. Its Python tests, CodeQL and Secret Scan were newly queued at the time of this update; verify all workflows before treating that commit as fully checked.
+Current code HEAD is f7ad8adba57d485ae2c6581c3284ea034dc9e8f4. Its Python tests, CodeQL and Secret Scan were newly queued at the time of this update; verify all workflows before treating that commit as fully checked.
 
 Integration tests use local bare remotes and do not contact GitHub. This does not prove a real user's GitHub permissions, remote protection rules or credentials.
 

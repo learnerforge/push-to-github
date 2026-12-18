@@ -1,6 +1,6 @@
 # Implementation Status — 18 December 2026
 
-**Current code commit:** 071ba75c3afe4a847c4af542092c5ebb48c1faa5  
+**Current code commit:** f7ad8adba57d485ae2c6581c3284ea034dc9e8f4  
 **Branch:** main  
 **Release status:** development; not production-ready
 
@@ -73,7 +73,7 @@ For current HEAD 071ba75c3afe4a847c4af542092c5ebb48c1faa5, Python tests, CodeQL 
 - Corrupt/oversized config or registry files are copied to timestamped recovery backups where possible. For files larger than twice the configured size budget, the original is preserved and duplicate backup is skipped to avoid uncontrolled disk use.
 - Corrupt state is not treated as empty defaults; reads/mutations are blocked and the original file is not overwritten.
 - Valid config/registry writes use a unique temporary file, flush/fsync, atomic replace and parent-directory fsync where supported.
-- Remote URLs are sanitized before entering scan results and journal records.
+- Remote URLs are sanitized before entering scan results, journals, reports, registry state, clone commands and Git origin configuration.
 - Runs with blocked/skipped repository work are reported as partial, not clean.
 
 ### Frontend and platform support

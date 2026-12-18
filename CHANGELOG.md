@@ -6,6 +6,7 @@ All notable user-visible changes are recorded here. The project is not yet at a 
 
 ### Safety and correctness
 - Fixed repository rename handling to remove the undefined URL variable and strip embedded credentials/query tokens before updating the Git origin and registry.
+- Prevented fallback Git clone operations from persisting credentialed HTTPS URLs in .git/config or registry state.
 - Replaced age-based lock stealing with OS-managed advisory locking on POSIX and Windows.
 - Disabled shutdown-triggered pushes; the installer removes legacy shutdown tasks and the manual trigger performs a safe skip.
 - Blocked dirty-worktree auto-commit and push-all-branches until exact staged-index/per-branch validation is implemented.

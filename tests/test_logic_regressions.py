@@ -115,6 +115,44 @@ class LogicRegressionTests(unittest.TestCase):
         self.assertEqual(args[0], ["xdg-open", "/tmp/urgithub-report.html"])
         self.assertIs(kwargs["stdin"], subprocess.DEVNULL)
 
+    def test_push_transport_error_is_reconciled_against_remote_ref(self):
+        from urgithub_core.sync import SyncEngine
+
+        engine = SyncEngine(
+            cfg={"push": {"timeout_seconds": 1}},
+            journal=Mock(), log=Mock(), run_id="test", trigger="test",
+        )
+        sha = "a" * 40
+        success = SimpleNamespace(returncode=0, stdout="", stderr="", stdout_truncated=False)
+        transport_error = SimpleNamespace(returncode=124, stdout="", stderr="timeout", stdout_truncated=False)
+        remote_has_sha = SimpleNamespace(
+            returncode=0,
+            stdout=f"{sha}\\trefs/heads/main\\n",
+            stderr="",
+            stdout_truncated=False,
+        )
+        with patch("urgithub_core.sync.gitops.run_git", side_effect=[
+            success, transport_error, remote_has_sha
+        ]):
+            result = engine._push(Path("."), sha, "main")
+        self.assertEqual(result, "ok")
+
+    def test_push_transport_error_without_remote_verification_is_uncertain(self):
+        from urgithub_core.sync import SyncEngine
+
+        engine = SyncEngine(
+            cfg={"push": {"timeout_seconds": 1}},
+            journal=Mock(), log=Mock(), run_id="test", trigger="test",
+        )
+        success = SimpleNamespace(returncode=0, stdout="", stderr="", stdout_truncated=False)
+        transport_error = SimpleNamespace(returncode=124, stdout="", stderr="timeout", stdout_truncated=False)
+        verify_error = SimpleNamespace(returncode=124, stdout="", stderr="timeout", stdout_truncated=False)
+        with patch("urgithub_core.sync.gitops.run_git", side_effect=[
+            success, transport_error, verify_error
+        ]):
+            result = engine._push(Path("."), "b" * 40, "main")
+        self.assertIn("uncertain", result)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -218,8 +218,34 @@ class SyncEngine:
             self._j("sync", "skipped", {"reason": result.reason}, repo=scan.repo)
             return result
 
+        # Re-check the mutable worktree and remote configuration at the last
+        # possible point before pushing. The global URGithub lock does not
+        # prevent a user or another Git client from changing this repository.
+        final_head = gitops.run_git(["rev-parse", "HEAD"], cwd=path, timeout=15)
+        final_branch = gitops.run_git(["symbolic-ref", "--short", "HEAD"], cwd=path, timeout=15)
+        final_remote = gitops.run_git(["remote", "get-url", "origin"], cwd=path, timeout=15)
+        final_status = gitops.run_git(["status", "--porcelain"], cwd=path, timeout=20)
+        final_upstream = gitops.run_git(["rev-parse", "--verify", "@{u}"], cwd=path, timeout=15)
+        final_checks = (final_head, final_branch, final_remote, final_status, final_upstream)
+        if any(item.returncode != 0 or item.stdout_truncated for item in final_checks):
+            result.action = "blocked"
+            result.reason = "repository state could not be revalidated immediately before push"
+            self._j("sync", "blocked", {"reason": result.reason}, repo=scan.repo)
+            return result
+        if (
+            final_head.stdout.strip() != scan.head_sha
+            or final_branch.stdout.strip() != scan.branch
+            or gitops.sanitize_remote_url(final_remote.stdout.strip()) != scan.remote_url
+            or final_status.stdout.strip()
+            or (scan.upstream_sha and final_upstream.stdout.strip() != scan.upstream_sha)
+        ):
+            result.action = "blocked"
+            result.reason = "repository or remote changed immediately before push; a fresh scan is required"
+            self._j("sync", "blocked", {"reason": result.reason}, repo=scan.repo)
+            return result
+
         push = self._push(path, scan.head_sha, scan.branch)
-        result.after_sha = gitops.run_git(["rev-parse", "HEAD"], cwd=path, timeout=15).stdout.strip()
+        result.after_sha = scan.head_sha if push == "ok" else ""
         if push == "ok":
             result.action = "pushed"
             result.reason = ""
@@ -245,20 +271,25 @@ class SyncEngine:
         if any(token in args for token in self.FORBIDDEN):
             return "refusing unsafe push arguments"
         push = gitops.run_git(args, cwd=path, timeout=self.push_timeout)
-        if push.returncode != 0:
-            return (push.stderr or "").strip()[:160]
 
+        # Always reconcile the remote after an attempted push. A network
+        # timeout/non-zero exit may happen after the remote accepted the ref.
         verify = gitops.run_git(
             ["ls-remote", "origin", f"refs/heads/{branch}"],
             cwd=path,
             timeout=self.push_timeout,
         )
         if verify.returncode != 0 or verify.stdout_truncated:
+            if push.returncode != 0:
+                return "push outcome uncertain; remote ref could not be verified"
             return "push completed but remote ref verification failed"
+
         fields = verify.stdout.strip().split()
-        if len(fields) != 2 or fields[0] != commit_sha or fields[1] != f"refs/heads/{branch}":
-            return "remote ref does not match the validated commit"
-        return "ok"
+        if len(fields) == 2 and fields[0] == commit_sha and fields[1] == f"refs/heads/{branch}":
+            return "ok"
+        if push.returncode != 0:
+            return "push failed and remote ref does not contain the validated commit"
+        return "remote ref does not match the validated commit"
 
     def _changed_files(self, path, branch):
         log = gitops.run_git(["log", "-1", "--name-status", "--format="], cwd=path, timeout=30)

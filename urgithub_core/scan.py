@@ -705,14 +705,24 @@ class Scanner:
                 import os
                 raw = os.fsencode(blob.stdout)
                 result.history_bytes_scanned += len(raw)
-                if b"\x00" in raw[:8192]:
-                    continue
                 if raw.startswith(b"version https://git-lfs.github.com/spec/v1"):
                     result.history_scan_complete = False
                     result.history_warnings.append("Git LFS object content was not inspected")
                     continue
-
-                content = raw.decode("utf-8", errors="ignore")
+                # A binary or non-UTF-8 blob has not been inspected by the
+                # text secret scanner. It must not silently count as a clean
+                # outgoing change; require manual review until binary scanning
+                # is implemented.
+                if b"\x00" in raw[:8192]:
+                    result.history_scan_complete = False
+                    result.history_warnings.append("binary outgoing blob was not content-inspected")
+                    continue
+                try:
+                    content = raw.decode("utf-8")
+                except UnicodeDecodeError:
+                    result.history_scan_complete = False
+                    result.history_warnings.append("non-UTF-8 outgoing blob was not content-inspected")
+                    continue
                 for pattern in self.content_patterns:
                     try:
                         matched = re.search(pattern, content)

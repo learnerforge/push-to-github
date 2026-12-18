@@ -72,6 +72,32 @@ class LogicRegressionTests(unittest.TestCase):
         result = ScanResult("demo", scan_complete=True, history_scan_complete=True, status="READY")
         self.assertEqual(runner._scan_outcome([result]), "ok")
 
+    def test_binary_outgoing_blob_makes_history_incomplete(self):
+        from urgithub_core.scan import Scanner, ScanResult
+
+        scanner = object.__new__(Scanner)
+        scanner.allow_files = []
+        scanner.patterns = []
+        scanner.content_patterns = [r"secret"]
+        scanner.max_file_bytes = 1024 * 1024
+        scanner.max_scan_bytes = 1024 * 1024
+        result = ScanResult("demo")
+        binary = SimpleNamespace(
+            returncode=0, stdout="\x89PNG\x00binary", stderr="", stdout_truncated=False
+        )
+        responses = [
+            SimpleNamespace(returncode=0, stdout="a" * 40 + "\n", stderr="", stdout_truncated=False),
+            SimpleNamespace(returncode=0, stdout="A\x00image.png\x00", stderr="", stdout_truncated=False),
+            SimpleNamespace(returncode=0, stdout="blob\n", stderr="", stdout_truncated=False),
+            SimpleNamespace(returncode=0, stdout="12\n", stderr="", stdout_truncated=False),
+            binary,
+        ]
+        with patch("urgithub_core.scan.gitops.run_git", side_effect=responses):
+            scanner._scan_outgoing_history(Path("."), "u" * 40, "h" * 40, result)
+
+        self.assertFalse(result.history_scan_complete)
+        self.assertTrue(any("binary outgoing blob" in item for item in result.history_warnings))
+
     def test_outgoing_history_wall_clock_budget_fails_closed(self):
         cfg = {
             "security": {

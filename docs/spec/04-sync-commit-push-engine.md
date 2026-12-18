@@ -1,5 +1,7 @@
 # Detail 4 — The Sync / Commit / Push Engine
 
+> **Current implementation override (18 Dec 2026):** Dirty-worktree auto-commit and push-all-branches are blocked. For a clean worktree, outgoing commits must pass bounded history scanning; the engine rechecks HEAD, branch, remote, upstream and worktree state, then pushes an explicit full-SHA refspec and verifies the remote branch SHA. Shutdown quick-push is disabled. The old shutdown section below is historical and not executable behaviour. See [the Git safety contract](../engineering/03-git-safety-contract.md).
+
 ## Purpose
 
 The component that actually moves data. It receives a **validated, safe, authorized** repository and returns a `SyncResult`. It never decides on its own to push arbitrary things — the scan engine authorizes first (Rule 1, Detail 3), and the engine re-validates immediately before acting.
@@ -11,8 +13,8 @@ The component that actually moves data. It receives a **validated, safe, authori
 class SyncResult:
     repo: str
     action: str = "skipped"     # pushed | clean | committed | skipped | blocked | failed
-    before_sha: str = ""        # 7-char HEAD before the operation
-    after_sha: str = ""         # 7-char HEAD after the operation
+    before_sha: str = ""        # full HEAD object ID before the operation
+    after_sha: str = ""         # full HEAD object ID after the operation
     reason: str = ""            # human-readable reason for skipped/blocked/failed
     changed: list = []          # [{status: "A"|"M"|"D"|"R", path}] from `git log -1 --name-status`
 ```

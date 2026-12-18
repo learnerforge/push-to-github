@@ -1,5 +1,7 @@
 # Detail 3 — The Scan Engine
 
+> **Current implementation override (18 Dec 2026):** Content limits are strict byte limits. Truncated/unreadable candidate files and incomplete Git output block synchronization. Outgoing commits are inspected commit-by-commit, including intermediate versions later deleted. History validation is capped at 1,000 outgoing commits, 5,000 changed blobs and 64 MiB total; reaching a cap blocks push. Git LFS pointer content is not inspected and therefore blocks push. Binary files are not content-scanned. See [the engineering contract](../engineering/04-security-scanning-contract.md).
+
 ## Purpose
 
 A complete repository inspection, not just `git status`. Runs every time, for every repo, **before** anything can be synced (Rule 1). The scan is the only authority that decides a repo is safe to sync; the sync engine re-validates against the same `ScanResult`.

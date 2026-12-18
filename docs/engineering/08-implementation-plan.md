@@ -15,37 +15,39 @@ Deliver correctness in small reviewable commits. Do not combine broad refactorin
 
 ## Phase 1 — Safety regression tests
 
-- [ ] Establish test framework and temporary local Git fixture.
-- [ ] Add failing lock race/live-lock tests.
-- [ ] Add failing shutdown unvalidated-push test.
-- [ ] Add stale scan / changed HEAD / changed origin tests.
-- [ ] Add journal close-on-preflight-failure test.
-- [ ] Add scanner byte-cap and truncation tests.
-- [ ] Add Git subprocess output/time limit tests.
+- [x] Establish unittest framework and temporary local Git fixtures.
+- [x] Add lock contention/live-lock tests.
+- [x] Add shutdown unvalidated-push regression test.
+- [x] Add changed-HEAD-after-scan test.
+- [x] Add journal close-on-preflight-failure test.
+- [x] Add scanner byte-cap and truncation tests.
+- [x] Add Git subprocess output cap tests.
+- [x] Add outgoing-history secret regression and exact-SHA local-remote push integration tests.
 
 **Exit gate:** every critical defect has a reproducible regression test.
 
 ## Phase 2 — Critical safety fixes
 
 Recommended order:
-1. Disable unsafe shutdown quick push immediately; replace with safe skip until a validated shutdown flow exists.
-2. Replace check-then-write lock with atomic owner-aware lock.
-3. Ensure every opened run closes exactly once and lock always releases.
-4. Introduce validated operation plan and stale-plan rejection.
-5. Revalidate HEAD, branch, remote, index/worktree and scan completeness before mutation.
-6. Restrict push to explicit validated ref/SHA.
-7. Review auto-commit staging to ensure only scanned/approved files are staged.
-8. Add per-repository locking before any parallelism.
+1. [x] Disable unsafe shutdown quick push; it records a safe skip.
+2. [x] Replace check-then-write lock with OS-managed advisory locking.
+3. [x] Ensure every opened run closes and lock releases through cleanup.
+4. [x] Revalidate HEAD, branch, origin, upstream and clean worktree before mutation.
+5. [x] Push explicit validated full SHA and verify the remote branch.
+6. [x] Scan outgoing commit history with hard budgets before push.
+7. [x] Block dirty auto-commit and push-all-branches until their own validation is implemented.
+8. [ ] Add per-repository locking before any parallelism.
 
 **Exit gate:** tests prove no push occurs after validation becomes stale or when state is unknown.
 
 ## Phase 3 — Scanner and resource bounds
 
-- [ ] Strict binary byte-limited scanning with truncation state.
-- [ ] Candidate and total-byte budgets.
-- [ ] Safer regex compilation/execution strategy.
-- [ ] Bounded Git output and NUL-safe filename handling.
-- [ ] Bounded file history walk.
+- [x] Strict per-file byte-limited scanning with truncation state.
+- [x] Candidate-file cap and outgoing-history commit/file/total-byte budgets.
+- [ ] Per-repository total content-scan byte budget.
+- [ ] Safer regex complexity validation/timeout strategy.
+- [x] Bounded Git/GH output and NUL-delimited candidate enumeration.
+- [x] Bounded report-only file-history walk.
 - [ ] Bounded journal reader and GUI worker queue.
 - [ ] Replace or bound recursive polling watcher.
 

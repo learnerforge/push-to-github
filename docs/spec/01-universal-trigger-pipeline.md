@@ -2,7 +2,9 @@
 
 ## Purpose
 
-Every trigger enters **one and only one** pipeline. There is never a second implementation of synchronization. Whether the run was started by Windows logon, a timer, a file change, the shutdown event, a launcher `.bat`, or a GUI button, the code path through `runner.run_trigger()` → `_run_pipeline()` is identical — with the single documented exception that the **shutdown** trigger skips discovery/scan and goes straight to registry → quick push (so it always honors the 30 s shutdown budget; the engine entry point, gate chain, journaling, and report production are still shared).
+Every trigger enters the shared runner, journal and reporting lifecycle. Trigger adapters do not own separate Git mutation logic. The shutdown trigger currently uses a dedicated safe-skip path: it does not discover, scan or push repositories. This is an intentional safety restriction, not an alternate synchronization implementation.
+
+> **Current implementation override (18 Dec 2026):** Historical references below to shutdown quick-push are obsolete. `SyncEngine.quick_push()` returns a skipped result and performs no Git command. See [the engineering contract](../engineering/README.md).
 
 ## Triggers (config-driven, combinable)
 

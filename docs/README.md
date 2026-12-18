@@ -7,7 +7,11 @@ A universal Git repository operations manager: scans, synchronizes, commits, pus
 - **Rule 0:** No registration → no operations. Only `--setup` / `--setup-all` run first.
 - **Rule 1:** No scan → no sync. The sync engine only touches repos scanned in the current run.
 - **Rule 2:** Every run produces `report.html` — success, failure, and nothing-changed alike.
-- **Rule 3:** Trigger type does not matter — startup, timer, shutdown, file change, manual, and future hooks all enter the same pipeline. The one deliberate exception is the **shutdown quick-push**: it skips discovery/scan (registry → quick push → report) so it always finishes inside the 30 s shutdown budget.
+- **Rule 3:** Trigger type never weakens safety checks for a mutation. Shutdown currently performs a bounded safe-skip; it does not push without a fresh validated commit.
+- **Rule 4:** A push is permitted only for the exact SHA covered by a complete working-tree and outgoing-history scan, after repository state is revalidated.
+- **Current implementation limits:** automatic commits of dirty worktrees and push-all-branches are blocked pending separate index/branch validation.
+
+> **Current safety override (18 Dec 2026):** Older sections of this specification describe an unvalidated shutdown quick-push. That behaviour is disabled. The shutdown hook records a skip. Normal pushes require outgoing commit-history scanning, exact-SHA refspecs, state revalidation and remote-ref verification. See [the engineering contract](engineering/README.md) and [implementation status](engineering/IMPLEMENTATION-STATUS.md).
 
 ## How the system works — flow diagram
 

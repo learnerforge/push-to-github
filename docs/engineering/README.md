@@ -25,17 +25,26 @@ URGithub manages local Git repositories and can create commits and push them to 
 
 The repository currently uses Python standard-library modules, Git CLI, GitHub CLI, JSON configuration/registry, JSONL journal, HTML reports, Tkinter GUI, Windows Task Scheduler and a polling watcher.
 
-The current code is not yet compliant with every target rule. Confirmed high-risk gaps from source inspection include:
+The following safeguards are now implemented in the current code:
 
-- `RunLock.acquire()` uses a check-then-write sequence and treats any lock older than 15 seconds as stale, without proving the owner process is dead.
-- Shutdown `quick_push()` bypasses discovery, scanning, secret validation and exact-SHA authorization, then runs `git push origin HEAD`.
-- Git subprocesses use `capture_output=True` without a universal output cap.
-- Content scanning reads text characters, not a strict byte count.
-- The file-history scan walks unbounded history/output.
-- A failed environment check returns before closing the journal run record.
-- The watcher rebuilds a full recursive snapshot on every polling cycle.
+- RunLock uses OS-managed advisory file locking on POSIX and Windows; the kernel releases the lock when its owner exits. Lock files persist as diagnostic metadata.
+- Shutdown quick_push records a safe skip and executes no Git push.
+- Git/GitHub subprocess output is captured through disk-backed temporary streams and capped to 4 MiB in memory; truncated output is surfaced as a failed command result.
+- Content scanning enforces a strict byte cap, records truncation/incomplete state and blocks synchronization when incomplete.
+- Outgoing commit history is scanned by commit and changed blob, including intermediate content later deleted. The scan has hard commit/file/byte budgets.
+- Normal pushes revalidate the scanned HEAD, branch, origin, upstream and clean worktree; they push an explicit full-SHA refspec and verify the remote ref.
+- Run closure and lock release are guaranteed through the runner cleanup path.
+- Skipped/blocked work is reported as partial, not clean.
 
-These are observed implementation gaps, not hypothetical design preferences. No code change is authorized by this document alone.
+Important remaining gaps:
+
+- Dirty-worktree auto-commit and push-all-branches are deliberately blocked pending independent validation.
+- Binary files are not content-scanned; Git LFS pointers block push until object inspection exists.
+- The watcher still rebuilds a full recursive snapshot on every polling cycle.
+- Journal tailing, GUI worker queues, config/registry recovery, worktree support and GUI runtime/visual testing remain incomplete.
+- Cross-platform CI covers core tests, not a full interactive GUI or packaged-app test.
+
+See [implementation status](IMPLEMENTATION-STATUS.md). A documented target is not evidence of implementation; only the test evidence recorded there should be treated as verified.
 
 ## Required implementation order
 
@@ -57,6 +66,7 @@ These are observed implementation gaps, not hypothetical design preferences. No 
 - [Concurrency and performance](06-concurrency-performance.md)
 - [Verification and test strategy](07-testing-verification.md)
 - [Implementation plan and release gates](08-implementation-plan.md)
+- [Current implementation status and CI evidence](IMPLEMENTATION-STATUS.md)
 
 ## Change control
 

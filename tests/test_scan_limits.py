@@ -1,3 +1,4 @@
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,6 +34,41 @@ class ContentScanLimitTests(unittest.TestCase):
         self.assertTrue(truncated)
         self.assertFalse(unreadable)
         self.assertFalse(binary)
+
+    def test_total_repository_scan_budget_is_enforced(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp) / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.invalid"], cwd=repo, check=True)
+            (repo / "one.txt").write_bytes(b"aaaa")
+            (repo / "two.txt").write_bytes(b"bbbb")
+            subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-m", "baseline"], cwd=repo, check=True, capture_output=True)
+
+            scanner = Scanner(
+                {
+                    "security": {
+                        "patterns": [],
+                        "content_patterns": ["NEVER_MATCH_THIS"],
+                        "allow_files": [],
+                        "max_scan_bytes": 10,
+                        "max_total_scan_bytes": 5,
+                    },
+                    "limits": {},
+                },
+                journal=Mock(),
+                log=Mock(),
+                run_id="test",
+                trigger="test",
+            )
+            result = scanner._inspect("repo", repo)
+
+        self.assertFalse(result.scan_complete)
+        self.assertEqual(result.content_bytes_scanned, 5)
+        self.assertEqual(result.truncated_files, 1)
+        self.assertTrue(any("total repository" in warning for warning in result.scan_warnings))
 
     def test_catastrophic_regex_patterns_are_rejected_before_scanning(self):
         scanner = Scanner(

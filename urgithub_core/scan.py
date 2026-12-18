@@ -217,7 +217,11 @@ class Scanner:
             else:
                 self.content_patterns.append(pattern)
         self.allow_files = self.security.get("allow_files", [])
-        self.max_scan_bytes = int(self.security.get("max_scan_bytes", 1048576))
+        self.max_scan_bytes = max(1, int(self.security.get("max_scan_bytes", 1048576)))
+        self.max_total_scan_bytes = max(
+            1, int(self.security.get("max_total_scan_bytes", 64 * 1024 * 1024))
+        )
+        self.max_scan_files = MAX_CANDIDATE_FILES
         self.limits = self.cfg.get("limits", {})
 
     def _j(self, phase, outcome, detail=None, repo=None):
@@ -324,8 +328,14 @@ class Scanner:
                 r.scan_complete = False
                 r.scan_warnings.append("file metadata could not be read")
                 continue
+            remaining_budget = self.max_total_scan_bytes - r.content_bytes_scanned
+            if remaining_budget <= 0:
+                r.scan_complete = False
+                r.scan_warnings.append("total repository content-scan byte budget exceeded")
+                break
+            file_budget = min(self.max_scan_bytes, remaining_budget)
             hits, bytes_read, truncated, unreadable, binary = _content_findings(
-                target, self.content_patterns, self.max_scan_bytes
+                target, self.content_patterns, file_budget
             )
             r.content_bytes_scanned += bytes_read
             if unreadable:
@@ -335,6 +345,9 @@ class Scanner:
             if truncated:
                 r.truncated_files += 1
                 r.scan_complete = False
+                if file_budget < self.max_scan_bytes:
+                    r.scan_warnings.append("total repository content-scan byte budget reached")
+                    break
             if binary:
                 r.binary_files_skipped += 1
             if hits:
@@ -404,8 +417,8 @@ class Scanner:
         files += [item for item in (untracked.stdout or "").split("\x00") if item]
         # Keep the first occurrence while preserving deterministic Git order.
         files = list(dict.fromkeys(files))
-        if len(files) > MAX_CANDIDATE_FILES:
-            return files[:MAX_CANDIDATE_FILES], False
+        if len(files) > self.max_scan_files:
+            return files[:self.max_scan_files], False
         return files, True
 
     def _scan_outgoing_history(self, path, upstream_sha, head_sha, result):

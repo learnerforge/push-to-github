@@ -97,6 +97,7 @@ DEFAULTS = {
         ],
         "allow_files": [],
         "max_scan_bytes": 1048576,
+        "max_total_scan_bytes": 67108864,
     },
     "limits": {
         "max_file_mb": 100,

@@ -61,6 +61,40 @@ class DiscoveryPathSafetyTests(unittest.TestCase):
             self.assertFalse((deleted / "demo").exists())
             discovery.event.assert_called_once()
 
+    def test_rename_sanitizes_remote_url_before_persisting_and_setting_origin(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            workspace = root / "managed"
+            old_path = workspace / "old-name"
+            old_path.mkdir(parents=True)
+            (old_path / ".git").mkdir()
+            discovery = self.make_discovery(workspace, root / "deleted")
+            discovery.github_urls = {
+                "new-name": "https://user:secret@github.com/owner/new-name.git?token=private"
+            }
+            discovery.owner = "owner"
+            discovery.registry = Mock()
+            discovery.registry.get.return_value = None
+            entry = {"path": str(old_path), "url": "https://github.com/owner/old-name"}
+            success = SimpleNamespace(returncode=0, stdout="", stderr="", stdout_truncated=False)
+
+            with patch.object(discovery, "_is_managed_repo_path", return_value=True), \
+                 patch("urgithub_core.discovery.gitops.run_git", return_value=success) as run_git:
+                discovery._rename_repo("old-name", "new-name", entry, old_path)
+
+            target = workspace / "new-name"
+            self.assertTrue(target.is_dir())
+            self.assertEqual(entry["path"], str(target))
+            self.assertEqual(entry["url"], "https://github.com/owner/new-name")
+            self.registry_set = discovery.registry.set
+            self.registry_set.assert_called_once_with("new-name", entry)
+            args = run_git.call_args.args[0]
+            self.assertEqual(args, [
+                "remote", "set-url", "origin", "https://github.com/owner/new-name.git"
+            ])
+            self.assertNotIn("secret", repr(args))
+            self.assertNotIn("private", repr(args))
+
     def test_repository_name_validation_rejects_path_traversal(self):
         self.assertTrue(Discovery._safe_repo_name("valid-repo_1.0"))
         self.assertFalse(Discovery._safe_repo_name("../outside"))

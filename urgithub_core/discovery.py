@@ -391,13 +391,16 @@ class Discovery:
             self.event("fail", old_name, reason="rename failed")
             return
         new_url = self.github_urls.get(new_name) or f"https://github.com/{self.owner}/{new_name}.git"
-        set_remote = gitops.run_git(["remote", "set-url", "origin", new_url], cwd=target, timeout=15)
+        # Never persist embedded credentials or query-string tokens in .git/config.
+        safe_url = gitops.safe_remote_url_for_storage(new_url)
+        set_remote = gitops.run_git(
+            ["remote", "set-url", "origin", safe_url], cwd=target, timeout=15
+        )
         if set_remote.returncode != 0:
             self.log.warning(
-                "[%s] could not update origin remote to %s (%s)",
-                new_name, new_url, f"exit code {set_remote.returncode}",
+                "[%s] could not update origin remote (%s)",
+                new_name, f"exit code {set_remote.returncode}",
             )
-        entry["url"] = gitops.safe_remote_url_for_storage(new_url).removesuffix(".git")
         self.registry.remove(old_name)
         entry["path"] = str(target)
         entry["url"] = safe_url.removesuffix(".git")

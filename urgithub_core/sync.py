@@ -92,30 +92,63 @@ class SyncEngine:
             reason = "dirty, auto_commit off"
             self._j("sync", "skipped", {"reason": reason}, repo=scan.repo)
             return SyncResult(scan.repo, action="skipped", reason=reason)
-        if scan.ahead > 0:
-            reason = "outgoing commits blocked: full commit-history validation is not implemented"
-            self._j("sync", "blocked", {"reason": reason, "ahead": scan.ahead}, repo=scan.repo)
+        if self.push_cfg.get("push_all_branches", False):
+            reason = "push-all-branches blocked: every branch requires independent validation"
+            self._j("sync", "blocked", {"reason": reason}, repo=scan.repo)
             return SyncResult(scan.repo, action="blocked", reason=reason)
 
         return self._perform(path, scan, auto_commit)
 
     def _perform(self, path, scan, auto_commit):
         result = SyncResult(scan.repo)
-        result.before_sha = _short(gitops.run_git(["rev-parse", "HEAD"], cwd=path, timeout=15).stdout)
+        result.before_sha = scan.head_sha
 
-        # Safe pull: fetch then fast-forward only.
+        # Revalidate the exact state that was scanned before doing any mutation.
+        current_head = gitops.run_git(["rev-parse", "HEAD"], cwd=path, timeout=15)
+        current_branch = gitops.run_git(["symbolic-ref", "--short", "HEAD"], cwd=path, timeout=15)
+        current_remote = gitops.run_git(["remote", "get-url", "origin"], cwd=path, timeout=15)
+        current_status = gitops.run_git(["status", "--porcelain"], cwd=path, timeout=20)
+        if any(item.returncode != 0 or item.stdout_truncated for item in (
+            current_head, current_branch, current_remote, current_status
+        )):
+            result.action = "blocked"
+            result.reason = "repository state could not be revalidated"
+            self._j("sync", "blocked", {"reason": result.reason}, repo=scan.repo)
+            return result
+        if (
+            current_head.stdout.strip() != scan.head_sha
+            or current_branch.stdout.strip() != scan.branch
+            or gitops.sanitize_remote_url(current_remote.stdout.strip()) != scan.remote_url
+            or current_status.stdout.strip()
+        ):
+            result.action = "blocked"
+            result.reason = "repository changed after scan; a fresh scan is required"
+            self._j("sync", "blocked", {"reason": result.reason}, repo=scan.repo)
+            return result
+
+        if scan.ahead > 0 and (not scan.has_upstream or not scan.upstream_sha):
+            result.action = "blocked"
+            result.reason = "outgoing history has no verified upstream"
+            self._j("sync", "blocked", {"reason": result.reason}, repo=scan.repo)
+            return result
+
         fetch = gitops.run_git(["fetch", "origin"], cwd=path, timeout=self.push_timeout)
         if fetch.returncode != 0:
             result.action = "failed"
             result.reason = "fetch failed: " + (fetch.stderr or "").strip()[:100]
-            self._j("sync", "failed", {"action": "pull", "error": result.reason}, repo=scan.repo)
+            self._j("sync", "failed", {"action": "fetch", "error": result.reason}, repo=scan.repo)
             return result
 
-        upstream_ok = gitops.run_git(["rev-parse", "--verify", "@{u}"], cwd=path, timeout=15)
-        if upstream_ok.returncode != 0:
+        upstream_after = gitops.run_git(["rev-parse", "--verify", "@{u}"], cwd=path, timeout=15)
+        if upstream_after.returncode != 0:
             result.action = "skipped"
             result.reason = "no upstream configured"
-            self._j("sync", "skipped", {"action": "pull", "reason": result.reason}, repo=scan.repo)
+            self._j("sync", "skipped", {"reason": result.reason}, repo=scan.repo)
+            return result
+        if scan.upstream_sha and upstream_after.stdout.strip() != scan.upstream_sha:
+            result.action = "skipped"
+            result.reason = "remote changed after scan; rescan required"
+            self._j("sync", "skipped", {"reason": result.reason}, repo=scan.repo)
             return result
 
         ff = gitops.run_git(["merge", "--ff-only", "@{u}"], cwd=path, timeout=self.push_timeout)
@@ -125,41 +158,59 @@ class SyncEngine:
             self._j("sync", "blocked", {"action": "pull", "error": (ff.stderr or "").strip()[:120]}, repo=scan.repo)
             return result
 
-        # Commit if policy requires.
-        if auto_commit and scan.dirty:
-            add = gitops.run_git(["add", "-A"], cwd=path, timeout=self.push_timeout)
-            if add.returncode != 0:
-                result.action = "failed"
-                result.reason = "git add failed"
-                self._j("sync", "failed", {"action": "add"}, repo=scan.repo)
-                return result
-            prefix = self.commit_policy.get("message_prefix", "sync:")
-            message = f"{prefix} {scan.branch} {_utc_ts()}"
-            commit = gitops.run_git(["commit", "-m", message], cwd=path, timeout=self.push_timeout)
-            if commit.returncode != 0:
-                result.action = "failed"
-                result.reason = (commit.stderr or "").strip()[:120]
-                self._j("sync", "failed", {"action": "commit"}, repo=scan.repo)
-                return result
-            self._j("sync", "committed", {"message": message}, repo=scan.repo)
+        head_after_merge = gitops.run_git(["rev-parse", "HEAD"], cwd=path, timeout=15)
+        branch_after_merge = gitops.run_git(["symbolic-ref", "--short", "HEAD"], cwd=path, timeout=15)
+        status_after_merge = gitops.run_git(["status", "--porcelain"], cwd=path, timeout=20)
+        if any(item.returncode != 0 or item.stdout_truncated for item in (
+            head_after_merge, branch_after_merge, status_after_merge
+        )):
+            result.action = "blocked"
+            result.reason = "repository state could not be verified after fast-forward"
+            self._j("sync", "blocked", {"reason": result.reason}, repo=scan.repo)
+            return result
+        if (
+            head_after_merge.stdout.strip() != scan.head_sha
+            or branch_after_merge.stdout.strip() != scan.branch
+            or status_after_merge.stdout.strip()
+        ):
+            result.action = "skipped"
+            result.reason = "repository changed during fetch; rescan required"
+            self._j("sync", "skipped", {"reason": result.reason}, repo=scan.repo)
+            return result
 
-        # Recompute ahead/behind, then push.
-        rc = gitops.run_git(["rev-list", "--left-right", "--count", "@{u}...HEAD"], cwd=path, timeout=30)
-        ahead = 0
-        if rc.returncode == 0:
-            try:
-                behind, ahead = (rc.stdout or "").split()
-                behind, ahead = int(behind), int(ahead)
-            except ValueError:
-                ahead = 0
+        counts = gitops.run_git(
+            ["rev-list", "--left-right", "--count", "@{u}...HEAD"],
+            cwd=path,
+            timeout=30,
+        )
+        if counts.returncode != 0 or counts.stdout_truncated:
+            result.action = "blocked"
+            result.reason = "ahead/behind state could not be verified"
+            self._j("sync", "blocked", {"reason": result.reason}, repo=scan.repo)
+            return result
+        try:
+            behind, ahead = (counts.stdout or "").split()
+            behind, ahead = int(behind), int(ahead)
+        except ValueError:
+            result.action = "blocked"
+            result.reason = "ahead/behind output was malformed"
+            self._j("sync", "blocked", {"reason": result.reason}, repo=scan.repo)
+            return result
+
         if ahead <= 0:
             result.action = "clean"
             result.reason = "up to date"
+            result.after_sha = scan.head_sha
             self._j("sync", "clean", repo=scan.repo)
             return result
+        if ahead != scan.ahead or behind != scan.behind:
+            result.action = "skipped"
+            result.reason = "commit graph changed after scan; rescan required"
+            self._j("sync", "skipped", {"reason": result.reason}, repo=scan.repo)
+            return result
 
-        push = self._push(path)
-        result.after_sha = _short(gitops.run_git(["rev-parse", "HEAD"], cwd=path, timeout=15).stdout)
+        push = self._push(path, scan.head_sha, scan.branch)
+        result.after_sha = gitops.run_git(["rev-parse", "HEAD"], cwd=path, timeout=15).stdout.strip()
         if push == "ok":
             result.action = "pushed"
             result.reason = ""
@@ -167,25 +218,38 @@ class SyncEngine:
             self._j(
                 "sync",
                 "pushed",
-                {"before": result.before_sha, "after": result.after_sha, "files": len(result.changed)},
+                {"before": result.before_sha, "after": result.after_sha,
+                 "pushed_sha": scan.head_sha, "files": len(result.changed)},
                 repo=scan.repo,
             )
         else:
             result.action = "failed"
-            result.reason = "push failed: " + push
+            result.reason = "push failed or could not be verified: " + push
             self._j("sync", "failed", {"action": "push", "error": push}, repo=scan.repo)
         return result
 
-    def _push(self, path):
-        args = ["push"]
-        if self.push_cfg.get("push_all_branches", False):
-            args += ["--all"]
+    def _push(self, path, commit_sha, branch):
+        check = gitops.run_git(["check-ref-format", "--branch", branch], cwd=path, timeout=15)
+        if check.returncode != 0:
+            return "refusing invalid branch name"
+        args = ["push", "origin", f"{commit_sha}:refs/heads/{branch}"]
         if any(token in args for token in self.FORBIDDEN):
             return "refusing unsafe push arguments"
-        push = gitops.run_git(args + ["origin"], cwd=path, timeout=self.push_timeout)
-        if push.returncode == 0:
-            return "ok"
-        return (push.stderr or "").strip()[:120]
+        push = gitops.run_git(args, cwd=path, timeout=self.push_timeout)
+        if push.returncode != 0:
+            return (push.stderr or "").strip()[:160]
+
+        verify = gitops.run_git(
+            ["ls-remote", "origin", f"refs/heads/{branch}"],
+            cwd=path,
+            timeout=self.push_timeout,
+        )
+        if verify.returncode != 0 or verify.stdout_truncated:
+            return "push completed but remote ref verification failed"
+        fields = verify.stdout.strip().split()
+        if len(fields) != 2 or fields[0] != commit_sha or fields[1] != f"refs/heads/{branch}":
+            return "remote ref does not match the validated commit"
+        return "ok"
 
     def _changed_files(self, path, branch):
         log = gitops.run_git(["log", "-1", "--name-status", "--format="], cwd=path, timeout=30)

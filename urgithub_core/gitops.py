@@ -98,6 +98,21 @@ def run_gh(args, timeout=60, max_output_bytes=DEFAULT_MAX_OUTPUT_BYTES):
     )
 
 
+
+def sanitize_remote_url(url):
+    """Remove credentials from a remote URL before it enters logs or reports."""
+    value = (url or "").strip()
+    if "://" in value:
+        from urllib.parse import urlsplit, urlunsplit
+        parsed = urlsplit(value)
+        host = parsed.hostname or ""
+        if parsed.port:
+            host = f"{host}:{parsed.port}"
+        return urlunsplit((parsed.scheme, host, parsed.path, parsed.query, parsed.fragment))
+    if "@" in value and ":" in value:
+        return value.split("@", 1)[1]
+    return value
+
 def is_github_url(url):
     value = (url or "").strip()
     if "://" in value:

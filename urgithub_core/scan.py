@@ -15,6 +15,8 @@ class ScanResult:
     repo: str
     branch: str = ""
     head_sha: str = ""
+    remote_url: str = ""
+    upstream_sha: str = ""
     dirty: bool = False
     modified: int = 0
     added: int = 0
@@ -40,6 +42,12 @@ class ScanResult:
     content_bytes_scanned: int = 0
     truncated_files: int = 0
     binary_files_skipped: int = 0
+    history_scan_complete: bool = True
+    history_findings: list = field(default_factory=list)
+    history_warnings: list = field(default_factory=list)
+    history_commits_scanned: int = 0
+    history_files_scanned: int = 0
+    history_bytes_scanned: int = 0
     status: str = "READY"
 
     def to_dict(self):
@@ -47,6 +55,8 @@ class ScanResult:
             "repo": self.repo,
             "branch": self.branch,
             "head_sha": self.head_sha,
+            "remote_url": self.remote_url,
+            "upstream_sha": self.upstream_sha,
             "dirty": self.dirty,
             "modified": self.modified,
             "added": self.added,
@@ -71,6 +81,12 @@ class ScanResult:
             "content_bytes_scanned": self.content_bytes_scanned,
             "truncated_files": self.truncated_files,
             "binary_files_skipped": self.binary_files_skipped,
+            "history_scan_complete": self.history_scan_complete,
+            "history_findings": self.history_findings,
+            "history_warnings": self.history_warnings,
+            "history_commits_scanned": self.history_commits_scanned,
+            "history_files_scanned": self.history_files_scanned,
+            "history_bytes_scanned": self.history_bytes_scanned,
             "status": self.status,
         }
 
@@ -236,6 +252,7 @@ class Scanner:
         remote = gitops.run_git(["remote", "get-url", "origin"], cwd=path, timeout=15)
         r.remote_configured = remote.returncode == 0
         url = remote.stdout.strip() if r.remote_configured else ""
+        r.remote_url = url
 
         if r.remote_configured:
             ls = gitops.run_git(["ls-remote", "--heads", "origin"], cwd=path, timeout=20)
@@ -316,6 +333,13 @@ class Scanner:
         upstream = gitops.run_git(["rev-parse", "--abbrev-ref", "@{u}"], cwd=path, timeout=15)
         r.has_upstream = upstream.returncode == 0
         if r.has_upstream:
+            upstream_sha = gitops.run_git(["rev-parse", "--verify", "@{u}"], cwd=path, timeout=15)
+            if upstream_sha.returncode == 0:
+                r.upstream_sha = upstream_sha.stdout.strip()
+            else:
+                r.scan_complete = False
+                r.scan_warnings.append("upstream commit could not be resolved")
+
             rc = gitops.run_git(["rev-list", "--left-right", "--count", "@{u}...HEAD"], cwd=path, timeout=30)
             if rc.returncode == 0:
                 try:
@@ -327,6 +351,9 @@ class Scanner:
             else:
                 r.scan_complete = False
                 r.scan_warnings.append("ahead/behind check failed")
+
+            if r.ahead > 0 and r.upstream_sha and r.head_sha:
+                self._scan_outgoing_history(path, r.upstream_sha, r.head_sha, r)
 
         r.status = self._compose(r)
         return r
@@ -353,6 +380,166 @@ class Scanner:
         if len(files) > MAX_CANDIDATE_FILES:
             return files[:MAX_CANDIDATE_FILES], False
         return files, True
+
+    def _scan_outgoing_history(self, path, upstream_sha, head_sha, result):
+        """Inspect every changed blob in outgoing commits before authorizing push.
+
+        Limits are deliberately conservative. Reaching any cap marks history
+        validation incomplete, which the sync gate treats as a block.
+        """
+        max_commits = 1000
+        max_files = 5000
+        max_total_bytes = 64 * 1024 * 1024
+        max_file_bytes = int(self.limits.get("max_file_mb", 100)) * 1024 * 1024
+        byte_cap = max(1, self.max_scan_bytes)
+
+        commits = gitops.run_git(
+            ["rev-list", "--reverse", f"--max-count={max_commits + 1}",
+             f"{upstream_sha}..{head_sha}"],
+            cwd=path,
+            timeout=30,
+        )
+        if commits.returncode != 0 or commits.stdout_truncated:
+            result.history_scan_complete = False
+            result.history_warnings.append("outgoing commit list could not be read completely")
+            return
+
+        commit_ids = [line.strip() for line in commits.stdout.splitlines() if line.strip()]
+        if len(commit_ids) > max_commits:
+            result.history_scan_complete = False
+            result.history_warnings.append("outgoing history exceeded commit limit")
+            return
+
+        for commit_id in commit_ids:
+            changed = gitops.run_git(
+                ["diff-tree", "--root", "--no-commit-id", "--name-status",
+                 "-r", "-m", "-z", commit_id],
+                cwd=path,
+                timeout=30,
+            )
+            if changed.returncode != 0 or changed.stdout_truncated:
+                result.history_scan_complete = False
+                result.history_warnings.append("outgoing commit file list was incomplete")
+                return
+
+            tokens = [token for token in changed.stdout.split("\x00") if token]
+            paths = []
+            index = 0
+            while index < len(tokens):
+                status = tokens[index]
+                index += 1
+                if status.startswith(("R", "C")):
+                    if index + 1 >= len(tokens):
+                        result.history_scan_complete = False
+                        result.history_warnings.append("malformed rename/copy record in Git output")
+                        return
+                    index += 1
+                    paths.append(tokens[index])
+                    index += 1
+                else:
+                    if index >= len(tokens):
+                        result.history_scan_complete = False
+                        result.history_warnings.append("malformed changed-file record in Git output")
+                        return
+                    relative = tokens[index]
+                    index += 1
+                    if not status.startswith("D"):
+                        paths.append(relative)
+
+            result.history_commits_scanned += 1
+            for relative in dict.fromkeys(paths):
+                result.history_files_scanned += 1
+                if result.history_files_scanned > max_files:
+                    result.history_scan_complete = False
+                    result.history_warnings.append("outgoing history exceeded changed-file limit")
+                    return
+                if any(
+                    fnmatch.fnmatch(relative, pattern)
+                    or fnmatch.fnmatch(Path(relative).name, pattern)
+                    for pattern in self.allow_files
+                ):
+                    continue
+                if any(
+                    fnmatch.fnmatch(relative, pattern)
+                    or fnmatch.fnmatch(Path(relative).name, pattern)
+                    for pattern in self.patterns
+                ):
+                    result.history_findings.append({
+                        "commit": commit_id, "file": relative, "kind": "name"
+                    })
+                    continue
+
+                object_spec = f"{commit_id}:{relative}"
+                kind = gitops.run_git(["cat-file", "-t", object_spec], cwd=path, timeout=15)
+                if kind.returncode != 0:
+                    result.history_scan_complete = False
+                    result.history_warnings.append("outgoing blob type could not be verified")
+                    return
+                if kind.stdout.strip() != "blob":
+                    result.history_scan_complete = False
+                    result.history_warnings.append("submodule or non-blob content requires manual review")
+                    return
+
+                size_result = gitops.run_git(["cat-file", "-s", object_spec], cwd=path, timeout=15)
+                if size_result.returncode != 0:
+                    result.history_scan_complete = False
+                    result.history_warnings.append("outgoing blob size could not be verified")
+                    return
+                try:
+                    blob_size = int(size_result.stdout.strip())
+                except ValueError:
+                    result.history_scan_complete = False
+                    result.history_warnings.append("outgoing blob size was malformed")
+                    return
+
+                if blob_size > max_file_bytes:
+                    result.history_findings.append({
+                        "commit": commit_id, "file": relative,
+                        "kind": "oversize", "bytes": blob_size,
+                    })
+                    continue
+                if blob_size > byte_cap:
+                    result.history_scan_complete = False
+                    result.history_warnings.append("outgoing blob exceeds content scan byte limit")
+                    continue
+                if result.history_bytes_scanned + blob_size > max_total_bytes:
+                    result.history_scan_complete = False
+                    result.history_warnings.append("outgoing history exceeded total byte scan budget")
+                    return
+
+                blob = gitops.run_git(
+                    ["cat-file", "blob", object_spec],
+                    cwd=path,
+                    timeout=20,
+                    max_output_bytes=byte_cap + 1,
+                )
+                if blob.returncode != 0 or blob.stdout_truncated:
+                    result.history_scan_complete = False
+                    result.history_warnings.append("outgoing blob content could not be read completely")
+                    continue
+                import os
+                raw = os.fsencode(blob.stdout)
+                result.history_bytes_scanned += len(raw)
+                if b"\x00" in raw[:8192]:
+                    continue
+                if raw.startswith(b"version https://git-lfs.github.com/spec/v1"):
+                    result.history_scan_complete = False
+                    result.history_warnings.append("Git LFS object content was not inspected")
+                    continue
+
+                content = raw.decode("utf-8", errors="ignore")
+                for pattern in self.content_patterns:
+                    try:
+                        matched = re.search(pattern, content)
+                    except (re.error, TypeError):
+                        result.history_scan_complete = False
+                        result.history_warnings.append("invalid content regex prevents history validation")
+                        continue
+                    if matched:
+                        result.history_findings.append({
+                            "commit": commit_id, "file": relative,
+                            "kind": "content", "patterns": [str(pattern)],
+                        })
 
     def _file_commits(self, path, candidates=None):
         """Bounded report-only history walk; never used as push authorization."""
@@ -398,6 +585,8 @@ class Scanner:
         return oversize, large
 
     def _compose(self, r):
+        if not r.scan_complete or not r.history_scan_complete:
+            return "INCOMPLETE"
         if not r.remote_configured:
             return "NO_REMOTE"
         if not r.remote_reachable:
@@ -431,13 +620,15 @@ class Scanner:
             f"Remote: {'configured' if result.remote_configured else 'NOT CONFIGURED'}",
             f"Remote access: {result.permission}",
             f"Security: {'FAIL' if result.secrets else 'NO FINDINGS'}",
-            f"Scan completeness: {'COMPLETE' if result.scan_complete else 'INCOMPLETE'}",
+            f"Scan completeness: {'COMPLETE' if result.scan_complete and result.history_scan_complete else 'INCOMPLETE'}",
             f"Oversize files: {len(result.oversize)}",
             f"Sync: {result.status}",
         ]
-        if result.scan_warnings:
+        if result.scan_warnings or result.history_warnings:
             lines.append("  Scan warnings:")
-            lines.extend(f"    ! {warning}" for warning in result.scan_warnings)
+            lines.extend(f"    ! {warning}" for warning in result.scan_warnings + result.history_warnings)
+        if result.history_findings:
+            lines.append(f"  Outgoing-history findings: {len(result.history_findings)}")
         if result.secrets:
             lines.append("  Flagged files:")
             for file_name in result.secrets:
@@ -449,8 +640,10 @@ class Scanner:
 
 def validate_result(result, cfg):
     """Fail-closed security, completeness, size, divergence and remote gates."""
-    if not result.scan_complete:
+    if not result.scan_complete or not result.history_scan_complete:
         return False, "security scan incomplete"
+    if result.history_findings:
+        return False, "outgoing commit history contains security or size findings"
     security = cfg.get("security", {})
     if security.get("block_on_secrets", True) and result.secrets:
         return False, "secrets"

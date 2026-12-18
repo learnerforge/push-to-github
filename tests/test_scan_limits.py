@@ -2,7 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from urgithub_core.scan import _content_findings
+from unittest.mock import Mock
+
+from urgithub_core.scan import Scanner, _content_findings
 
 
 class ContentScanLimitTests(unittest.TestCase):
@@ -31,6 +33,24 @@ class ContentScanLimitTests(unittest.TestCase):
         self.assertTrue(truncated)
         self.assertFalse(unreadable)
         self.assertFalse(binary)
+
+    def test_catastrophic_regex_patterns_are_rejected_before_scanning(self):
+        scanner = Scanner(
+            {
+                "security": {
+                    "patterns": [],
+                    "content_patterns": ["(a+)+$", "(a|aa)+$", "SAFE_TOKEN_[A-Z]+"],
+                    "allow_files": [],
+                },
+                "limits": {},
+            },
+            journal=Mock(),
+            log=Mock(),
+            run_id="test",
+            trigger="test",
+        )
+        self.assertEqual(scanner.content_patterns, ["SAFE_TOKEN_[A-Z]+"])
+        self.assertEqual(len(scanner.invalid_content_patterns), 2)
 
     def test_binary_file_is_reported_as_skipped(self):
         with tempfile.TemporaryDirectory() as temp:

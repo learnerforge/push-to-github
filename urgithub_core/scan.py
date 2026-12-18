@@ -134,6 +134,24 @@ def _allowed_files(files, patterns):
     }
 
 
+def _pattern_is_safe(pattern):
+    """Reject common catastrophic/backtracking regex constructs conservatively."""
+    if not isinstance(pattern, str) or not pattern or len(pattern) > 512:
+        return False
+    if re.search(r"\\[1-9]|\\g[<{]|\\k[<{]|\(\?[=!<]|\(\?\(", pattern):
+        return False
+    # Repeated groups containing alternation or quantifiers are a common
+    # source of exponential backtracking (for example (a+)+ or (a|aa)+).
+    if re.search(r"\([^)]*(?:[+*{]|\|)[^)]*\)(?:[+*?]|\{)", pattern):
+        return False
+    # Repeated broad wildcards can cause excessive backtracking on long files.
+    if re.search(r"\.\*.*\.\*|\.\+.*\.\+", pattern):
+        return False
+    if re.search(r"\{\d{6,}(?:,\d*)?\}", pattern):
+        return False
+    return True
+
+
 def _content_findings(file_path, patterns, max_bytes):
     """Return (matches, bytes_read, truncated, unreadable, binary).
 
@@ -182,16 +200,25 @@ class Scanner:
             self.owner = self.cfg.get("environment_snapshot", {}).get("github", {}).get("login", "")
         self.security = self.cfg.get("security", {})
         self.patterns = self.security.get("patterns", [])
-        self.content_patterns = self.security.get("content_patterns", [])
-        self.allow_files = self.security.get("allow_files", [])
-        self.max_scan_bytes = int(self.security.get("max_scan_bytes", 1048576))
-        self.limits = self.cfg.get("limits", {})
+        configured_content_patterns = self.security.get("content_patterns", [])
+        self.content_patterns = []
         self.invalid_content_patterns = []
-        for pattern in self.content_patterns:
+        if not isinstance(configured_content_patterns, list):
+            self.invalid_content_patterns.append("content_patterns must be a list")
+            configured_content_patterns = []
+        for pattern in configured_content_patterns:
+            if not _pattern_is_safe(pattern):
+                self.invalid_content_patterns.append(str(pattern)[:80])
+                continue
             try:
                 re.compile(pattern)
             except (re.error, TypeError):
-                self.invalid_content_patterns.append(str(pattern))
+                self.invalid_content_patterns.append(str(pattern)[:80])
+            else:
+                self.content_patterns.append(pattern)
+        self.allow_files = self.security.get("allow_files", [])
+        self.max_scan_bytes = int(self.security.get("max_scan_bytes", 1048576))
+        self.limits = self.cfg.get("limits", {})
 
     def _j(self, phase, outcome, detail=None, repo=None):
         record = {

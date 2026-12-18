@@ -6,6 +6,9 @@ from pathlib import Path
 from . import gitops
 from .journal import utcnow
 
+MAX_CANDIDATE_FILES = 20000
+MAX_HISTORY_COMMITS = 2000
+
 
 @dataclass
 class ScanResult:
@@ -30,6 +33,13 @@ class ScanResult:
     oversize: list = field(default_factory=list)
     large: list = field(default_factory=list)
     files: list = field(default_factory=list)
+    scan_complete: bool = True
+    scan_warnings: list = field(default_factory=list)
+    candidate_count: int = 0
+    scanned_count: int = 0
+    content_bytes_scanned: int = 0
+    truncated_files: int = 0
+    binary_files_skipped: int = 0
     status: str = "READY"
 
     def to_dict(self):
@@ -54,6 +64,13 @@ class ScanResult:
             "secret_findings": self.secret_findings,
             "oversize": self.oversize,
             "large": self.large,
+            "scan_complete": self.scan_complete,
+            "scan_warnings": self.scan_warnings,
+            "candidate_count": self.candidate_count,
+            "scanned_count": self.scanned_count,
+            "content_bytes_scanned": self.content_bytes_scanned,
+            "truncated_files": self.truncated_files,
+            "binary_files_skipped": self.binary_files_skipped,
             "status": self.status,
         }
 
@@ -86,43 +103,56 @@ def _status_counts(lines):
 
 
 def _name_matches(files, patterns):
-    return [f for f in files if any(fnmatch.fnmatch(f, p) or fnmatch.fnmatch(Path(f).name, p) for p in patterns)]
+    return [
+        f for f in files
+        if any(fnmatch.fnmatch(f, p) or fnmatch.fnmatch(Path(f).name, p) for p in patterns)
+    ]
 
 
 def _allowed_files(files, patterns):
     if not patterns:
         return set()
-    return {f for f in files if any(fnmatch.fnmatch(f, p) or fnmatch.fnmatch(Path(f).name, p) for p in patterns)}
-
-
-def _is_binary(file_path, chunk=8192):
-    try:
-        with open(file_path, "rb") as fh:
-            return b"\x00" in fh.read(chunk)
-    except OSError:
-        return True
+    return {
+        f for f in files
+        if any(fnmatch.fnmatch(f, p) or fnmatch.fnmatch(Path(f).name, p) for p in patterns)
+    }
 
 
 def _content_findings(file_path, patterns, max_bytes):
-    if not patterns or _is_binary(file_path):
-        return []
+    """Return (matches, bytes_read, truncated, unreadable, binary).
+
+    The configured limit is enforced on raw bytes before decoding. A truncated
+    file is never represented as a complete security scan.
+    """
+    if not patterns:
+        return [], 0, False, False, False
+    limit = max(1, int(max_bytes))
     try:
-        with open(file_path, "r", encoding="utf-8", errors="ignore") as fh:
-            text = fh.read(max_bytes)
+        with open(file_path, "rb") as handle:
+            raw = handle.read(limit + 1)
     except OSError:
-        return []
+        return [], 0, False, True, False
+
+    truncated = len(raw) > limit
+    raw = raw[:limit]
+    if b"\x00" in raw[:8192]:
+        return [], len(raw), truncated, False, True
+
+    text = raw.decode("utf-8", errors="ignore")
     hits = []
     for pattern in patterns:
         try:
             if re.search(pattern, text):
                 hits.append(pattern)
         except re.error:
+            # Invalid configured expressions are separately marked as an
+            # incomplete scan by Scanner.__init__.
             continue
-    return hits
+    return hits, len(raw), truncated, False, False
 
 
 class Scanner:
-    """Phase 3 — the 23-point inspection producing a ScanResult per repo."""
+    """Bounded repository inspection producing a ScanResult per repo."""
 
     def __init__(self, cfg, journal, log, run_id, trigger, interactive=False):
         self.cfg = cfg
@@ -140,6 +170,12 @@ class Scanner:
         self.allow_files = self.security.get("allow_files", [])
         self.max_scan_bytes = int(self.security.get("max_scan_bytes", 1048576))
         self.limits = self.cfg.get("limits", {})
+        self.invalid_content_patterns = []
+        for pattern in self.content_patterns:
+            try:
+                re.compile(pattern)
+            except (re.error, TypeError):
+                self.invalid_content_patterns.append(str(pattern))
 
     def _j(self, phase, outcome, detail=None, repo=None):
         record = {
@@ -169,7 +205,7 @@ class Scanner:
         result = self._inspect(name, path)
         self._j(
             "scan",
-            "done" if result.status != "NOT_GIT" else "failed",
+            "done" if result.status != "NOT_GIT" and result.scan_complete else "incomplete",
             result.to_dict(),
             repo=name,
         )
@@ -177,66 +213,106 @@ class Scanner:
 
     def _inspect(self, name, path):
         r = ScanResult(name)
+        if self.invalid_content_patterns:
+            r.scan_complete = False
+            r.scan_warnings.append("invalid content regex configuration")
 
-        # 2/3/4 — git works and directory readable
         chk = gitops.run_git(["rev-parse", "--git-dir"], cwd=path, timeout=15)
         if chk.returncode != 0:
             r.status = "NOT_GIT"
+            r.scan_complete = False
+            r.scan_warnings.append("Git worktree verification failed")
             return r
 
-        # 5 — current branch
         br = gitops.run_git(["symbolic-ref", "--short", "HEAD"], cwd=path, timeout=15)
         r.branch = br.stdout.strip() if br.returncode == 0 else "(detached)"
 
-        # 6 — HEAD available
         head = gitops.run_git(["rev-parse", "HEAD"], cwd=path, timeout=15)
-        r.head_sha = (head.stdout or "").strip()[:7] if head.returncode == 0 else ""
+        r.head_sha = (head.stdout or "").strip() if head.returncode == 0 else ""
+        if not r.head_sha:
+            r.scan_complete = False
+            r.scan_warnings.append("HEAD could not be resolved")
 
-        # 7 — remote configured
         remote = gitops.run_git(["remote", "get-url", "origin"], cwd=path, timeout=15)
         r.remote_configured = remote.returncode == 0
         url = remote.stdout.strip() if r.remote_configured else ""
 
-        # 8 — remote reachable (non-interactive, fails fast)
         if r.remote_configured:
             ls = gitops.run_git(["ls-remote", "--heads", "origin"], cwd=path, timeout=20)
             r.remote_reachable = ls.returncode == 0
 
-        # 9 — per-repo authorization (GitHub remotes only)
         if r.remote_reachable and self.owner and gitops.is_github_url(url):
             r.permission = self._permission(_repo_owner(url, self.owner), name)
 
-        # 10–15 — working tree
         st = gitops.run_git(["status", "--porcelain"], cwd=path, timeout=20)
+        if st.returncode != 0 or st.stdout_truncated:
+            r.scan_complete = False
+            r.scan_warnings.append("working-tree status output incomplete")
         lines = (st.stdout or "").splitlines()
         r.untracked, r.added, r.deleted, r.modified, r.staged = _status_counts(lines)
         r.dirty = bool(lines)
 
         ig = gitops.run_git(["status", "--porcelain", "--ignored"], cwd=path, timeout=20)
+        if ig.returncode != 0 or ig.stdout_truncated:
+            r.scan_complete = False
+            r.scan_warnings.append("ignored-file status output incomplete")
         r.ignored = sum(1 for line in (ig.stdout or "").splitlines() if line.startswith("!!"))
 
-        # 16 — potential secrets (name + content) on tracked + untracked non-ignored files
-        candidates = self._candidate_files(path)
-        to_scan = [f for f in candidates if f not in _allowed_files(candidates, self.allow_files)]
+        candidates, candidates_complete = self._candidate_files(path)
+        r.candidate_count = len(candidates)
+        if not candidates_complete:
+            r.scan_complete = False
+            r.scan_warnings.append("candidate file list incomplete or exceeded file limit")
+
+        allowed = _allowed_files(candidates, self.allow_files)
+        to_scan = [f for f in candidates if f not in allowed]
         name_hits = _name_matches(to_scan, self.patterns)
         content_hits = []
-        for f in to_scan:
-            if f in name_hits:
+        for relative in to_scan:
+            if relative in name_hits:
                 continue
-            hits = _content_findings(path / f, self.content_patterns, self.max_scan_bytes)
+            target = path / relative
+            try:
+                if target.is_symlink():
+                    r.binary_files_skipped += 1
+                    continue
+            except OSError:
+                r.scan_complete = False
+                r.scan_warnings.append("file metadata could not be read")
+                continue
+            hits, bytes_read, truncated, unreadable, binary = _content_findings(
+                target, self.content_patterns, self.max_scan_bytes
+            )
+            r.content_bytes_scanned += bytes_read
+            if unreadable:
+                r.scan_complete = False
+                r.scan_warnings.append("one or more candidate files could not be read")
+                continue
+            if truncated:
+                r.truncated_files += 1
+                r.scan_complete = False
+            if binary:
+                r.binary_files_skipped += 1
             if hits:
-                content_hits.append({"file": f, "patterns": hits})
-        r.secrets = name_hits + [c["file"] for c in content_hits]
+                content_hits.append({"file": relative, "patterns": hits})
+            if bytes_read or binary:
+                r.scanned_count += 1
+
+        r.secrets = name_hits + [item["file"] for item in content_hits]
         r.secret_findings = [{"file": f, "kind": "name"} for f in name_hits]
-        r.secret_findings += [{"file": c["file"], "kind": "content", "patterns": c["patterns"]} for c in content_hits]
+        r.secret_findings += [
+            {"file": item["file"], "kind": "content", "patterns": item["patterns"]}
+            for item in content_hits
+        ]
 
-        # 21/22 — file-size gate (GitHub hard limit on 100 MB per file)
+        if r.truncated_files:
+            r.scan_warnings.append(f"{r.truncated_files} file(s) exceeded the per-file byte scan limit")
+        if r.binary_files_skipped:
+            r.scan_warnings.append(f"{r.binary_files_skipped} binary or symlink file(s) were not content-scanned")
+
         r.oversize, r.large = self._candidate_sizes(path, candidates)
+        r.files = self._file_commits(path, candidates)
 
-        # 23 — per-file last commit (report "Files & Last Commit" section)
-        r.files = self._file_commits(path)
-
-        # 17/18 — ahead / behind vs upstream
         upstream = gitops.run_git(["rev-parse", "--abbrev-ref", "@{u}"], cwd=path, timeout=15)
         r.has_upstream = upstream.returncode == 0
         if r.has_upstream:
@@ -246,9 +322,12 @@ class Scanner:
                     behind, ahead = (rc.stdout or "").split()
                     r.behind, r.ahead = int(behind), int(ahead)
                 except ValueError:
-                    pass
+                    r.scan_complete = False
+                    r.scan_warnings.append("ahead/behind result could not be parsed")
+            else:
+                r.scan_complete = False
+                r.scan_warnings.append("ahead/behind check failed")
 
-        # 19/20 — composite status
         r.status = self._compose(r)
         return r
 
@@ -259,22 +338,36 @@ class Scanner:
         return "UNKNOWN"
 
     def _candidate_files(self, path):
-        tracked = gitops.run_git(["ls-files"], cwd=path, timeout=20)
-        untracked = gitops.run_git(["ls-files", "--others", "--exclude-standard"], cwd=path, timeout=20)
-        files = (tracked.stdout or "").splitlines() + (untracked.stdout or "").splitlines()
-        return [f for f in files if f]
+        tracked = gitops.run_git(["ls-files", "-z"], cwd=path, timeout=20)
+        untracked = gitops.run_git(
+            ["ls-files", "--others", "--exclude-standard", "-z"], cwd=path, timeout=20
+        )
+        if tracked.returncode != 0 or untracked.returncode != 0:
+            return [], False
+        if tracked.stdout_truncated or untracked.stdout_truncated:
+            return [], False
+        files = [item for item in (tracked.stdout or "").split("\x00") if item]
+        files += [item for item in (untracked.stdout or "").split("\x00") if item]
+        # Keep the first occurrence while preserving deterministic Git order.
+        files = list(dict.fromkeys(files))
+        if len(files) > MAX_CANDIDATE_FILES:
+            return files[:MAX_CANDIDATE_FILES], False
+        return files, True
 
-    def _file_commits(self, path):
-        """Per-file last commit time, GitHub-style.
-
-        One ``git log`` walk (newest-first, author date + touched files) records
-        the first-seen commit date per path — the last time that file changed.
-        Untracked files carry an empty ``committed_at`` (uncommitted).
-        """
-        tracked = (gitops.run_git(["ls-files"], cwd=path, timeout=20).stdout or "").splitlines()
-        untracked = (gitops.run_git(["ls-files", "--others", "--exclude-standard"], cwd=path, timeout=20).stdout or "").splitlines()
+    def _file_commits(self, path, candidates=None):
+        """Bounded report-only history walk; never used as push authorization."""
+        candidates = candidates if candidates is not None else []
+        tracked = gitops.run_git(["ls-files", "-z"], cwd=path, timeout=20)
+        untracked = gitops.run_git(
+            ["ls-files", "--others", "--exclude-standard", "-z"], cwd=path, timeout=20
+        )
+        if tracked.returncode != 0 or untracked.returncode != 0:
+            return [{"file": f, "committed_at": ""} for f in candidates]
+        tracked_files = [f for f in (tracked.stdout or "").split("\x00") if f]
+        untracked_files = [f for f in (untracked.stdout or "").split("\x00") if f]
         walk = gitops.run_git(
-            ["log", "--date=iso-strict", "--pretty=format:%ad%x00", "--name-only"],
+            ["log", f"--max-count={MAX_HISTORY_COMMITS}",
+             "--date=iso-strict", "--pretty=format:%ad%x00", "--name-only"],
             cwd=path,
             timeout=60,
         )
@@ -285,23 +378,23 @@ class Scanner:
                 current = line.replace("\x00", "")
             elif line and line not in last:
                 last[line] = current
-        files = [{"file": f, "committed_at": last.get(f, "")} for f in tracked if f]
-        files += [{"file": f, "committed_at": ""} for f in untracked if f and f not in last]
+        files = [{"file": f, "committed_at": last.get(f, "")} for f in tracked_files]
+        files += [{"file": f, "committed_at": ""} for f in untracked_files if f not in last]
         return files
 
     def _candidate_sizes(self, path, files):
         max_b = int(self.limits.get("max_file_mb", 100)) * 1024 * 1024
         warn_b = int(self.limits.get("warn_file_mb", 50)) * 1024 * 1024
         oversize, large = [], []
-        for f in files:
+        for relative in files:
             try:
-                size = (path / f).stat().st_size
+                size = (path / relative).lstat().st_size
             except OSError:
                 continue
             if size > max_b:
-                oversize.append({"file": f, "bytes": size})
+                oversize.append({"file": relative, "bytes": size})
             elif size > warn_b:
-                large.append({"file": f, "bytes": size})
+                large.append({"file": relative, "bytes": size})
         return oversize, large
 
     def _compose(self, r):
@@ -337,21 +430,27 @@ class Scanner:
             f"Remote commits ahead: {result.behind}",
             f"Remote: {'configured' if result.remote_configured else 'NOT CONFIGURED'}",
             f"Remote access: {result.permission}",
-            f"Security: {'FAIL' if result.secrets else 'PASS'}",
+            f"Security: {'FAIL' if result.secrets else 'NO FINDINGS'}",
+            f"Scan completeness: {'COMPLETE' if result.scan_complete else 'INCOMPLETE'}",
             f"Oversize files: {len(result.oversize)}",
             f"Sync: {result.status}",
         ]
+        if result.scan_warnings:
+            lines.append("  Scan warnings:")
+            lines.extend(f"    ! {warning}" for warning in result.scan_warnings)
         if result.secrets:
             lines.append("  Flagged files:")
-            for f in result.secrets:
-                lines.append(f"    ! {f}")
-        for o in result.oversize:
-            lines.append(f"    ! oversized: {o['file']} ({o['bytes'] // (1024 * 1024)} MB)")
+            for file_name in result.secrets:
+                lines.append(f"    ! {file_name}")
+        for item in result.oversize:
+            lines.append(f"    ! oversized: {item['file']} ({item['bytes'] // (1024 * 1024)} MB)")
         return "\n".join(lines)
 
 
 def validate_result(result, cfg):
-    """Security + size + divergence + auth gates. Returns (ok, reason)."""
+    """Fail-closed security, completeness, size, divergence and remote gates."""
+    if not result.scan_complete:
+        return False, "security scan incomplete"
     security = cfg.get("security", {})
     if security.get("block_on_secrets", True) and result.secrets:
         return False, "secrets"

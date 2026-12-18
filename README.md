@@ -53,7 +53,7 @@ Startup, scheduled, file-change and manual triggers enter the shared runner and 
 > | **Rule 2** | Every run produces `report.html` — success, failure, and nothing-changed alike. |
 > | **Rule 3** | Trigger type does not matter. Startup, timer, manual and future triggers all call the same entry point. |
 
-**Cross-platform:** the engine, wizard, GUI and file watcher run on **Windows, Linux and macOS**. Only OS-specific integrations (Windows Task Scheduler, shutdown quick-push, toasts) are Windows-only. On Linux/macOS, schedule runs with your own `cron` / `systemd` / `launchd` calling `python3 urgithub.py --run scheduled` — see [SETUP.md](SETUP.md).
+**Platform support:** core tests run on **Windows, Linux and macOS**. The interactive GUI has not completed visual/runtime testing. Windows Task Scheduler and Windows notifications are Windows-only; on Linux/macOS, use your own `cron` / `systemd` / `launchd` to call `python3 urgithub.py --run scheduled` — see [SETUP.md](SETUP.md). Shutdown-triggered pushing is disabled.
 
 ---
 
@@ -245,7 +245,7 @@ python urgithub.py [options]
 | Command | What it does |
 |---------|--------------|
 | `--setup` | One-time registration wizard |
-| `--setup-all` | Full setup in one command: register (if needed) + install schedule (UAC for shutdown task) + first run + status |
+| `--setup-all` | Full setup in one command: register (if needed) + install supported startup/timer tasks + first run + status |
 | `--startup` | Startup trigger — full pipeline (discover → scan → validate → sync → report) |
 | `--scan` | Manual scan only — never syncs |
 | `--sync` | Manual full sync — always discovers, scans and validates first |
@@ -354,7 +354,7 @@ python urgithub.py [options]
 
   "triggers": {
     "startup": true,
-    "shutdown": true,
+    "shutdown": false,
     "every_hours": 3,                // 0 disables
     "every_minutes": 0,              // wins over every_hours when > 0
     "at_time": null,                 // "HH:MM", e.g. "21:15"
@@ -386,7 +386,7 @@ python urgithub.py --schedule status    # query task state
 python urgithub.py --schedule uninstall # remove all URGithub tasks
 ```
 
-> Creating the SYSTEM-level shutdown task may require an elevated (admin) prompt. `--setup-all` and the wizard retry it with a UAC prompt automatically.
+> The legacy SYSTEM-level shutdown task is removed by the current installer. No UAC prompt is needed for shutdown because shutdown-triggered pushing is disabled.
 
 ## Control panel & file watcher
 
@@ -455,7 +455,7 @@ Bugs, ideas and pull requests are welcome. Start at **[`docs/ISSUE-BACKLOG.md`](
 ├── Run\                  ← deployed .bat launchers + NOTES.md
 └── .urgithub\            ← hidden data
     ├── config.json       ← all settings
-    ├── shutdown-task.xml ← generated Task Scheduler XML
+    ├── shutdown-task.xml ← legacy template; not installed
     ├── database\
     │   ├── registry.json ← repo registry (status, SHAs, quarantine state)
     │   └── journal.jsonl ← append-only event journal
@@ -507,10 +507,10 @@ No third-party dependencies. No build step. `python urgithub.py` is all there is
 | Env check fails on GitHub auth | `gh auth login` (ensure the `repo` scope), then re-run `--setup` |
 | Repo shows `blocked: divergence` | Someone else pushed; `git pull` manually and review — URGithub never force-pushes |
 | Repo shows `blocked: secrets` | Remove the secret file, gitignore it, or add it to `security.allow_files`; keys inside code files are caught by `security.content_patterns` |
-| Repo shows `blocked: oversize files` | Remove the big file, move it to LFS, or raise `limits.max_file_mb` (GitHub rejects files > 100 MB) |
+| Repo shows `blocked: oversize files` or incomplete scan | Remove the big file or move it to LFS; files beyond the content-scan byte cap block push even when below GitHub's hard size limit. |
 | `--schedule status` empty | Run `--schedule install` first (needs registration) |
-| Shutdown task not created | Run `--schedule install` from an **elevated** prompt (the wizard retries with UAC) |
-| A run says `skipped — lock held` | Another run is active; the lock expires after 15 s stale |
+| Shutdown task absent | Expected: shutdown-triggered pushing is disabled until its validated handoff is implemented. |
+| A run says `skipped — lock held` | Another run is active; the OS-managed lock is released when its owning process exits |
 | Two runs fire at once | Impossible by design — the global lock serializes them; the second one exits |
 
 ### Keep repo names in sync with GitHub

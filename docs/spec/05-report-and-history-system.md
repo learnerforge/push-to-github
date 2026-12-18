@@ -2,7 +2,7 @@
 
 ## Rule 2
 
-**Every run produces `report.html`** — success, failure, nothing-changed, and even the shutdown quick-push. The report file is always written; only the *showing* differs by trigger.
+**Every run produces `report.html`** — success, failure, nothing-changed, and the shutdown safe-skip. The report file is always written; only the *showing* differs by trigger. Shutdown performs no repository operation.
 
 ## Generation (the pipeline tail)
 
@@ -200,7 +200,7 @@ Optional fields: `repo` (the repository involved), `detail` (dict — scan resul
 | `clone` | `started`, `failed`, `done` | `{"url"}` / `{"error"}` |
 | `scan` | `done`, `failed` | full `ScanResult.to_dict()` |
 | `sync` | `skipped`, `committed`, `clean`, `pushed`, `failed`, `blocked` | `{"before","after","files"}` / `{"error"}` / `{"message"}` |
-| `quick_push` | `started`, `pushed`, `failed` | `{"before","after"}` / `{"error"}` |
+| `quick_push` | `skipped` | `{"reason":"shutdown push disabled"}` |
 | `quarantine` | `suspected`, `cleared`, `moved`, `kept` | `{"hits"}` / `{"to"}` |
 | `rename` | `done` | `{"from","to"}` |
 | `drift` | `warning` | `{"items": [...]}` |

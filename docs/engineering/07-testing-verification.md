@@ -27,7 +27,7 @@ Create a temporary working repo and a bare remote:
 - remote-ahead fast-forward;
 - divergence blocks safely;
 - dirty tree with auto-commit off;
-- auto-commit only intended files;
+- dirty auto-commit remains blocked until exact staged-index validation is implemented;
 - push rejected by remote;
 - timeout and interrupted process;
 - detached HEAD;
@@ -51,7 +51,7 @@ Create a temporary working repo and a bare remote:
 - preflight failure closes run;
 - exception in each pipeline phase closes run and releases lock;
 - report failure preserves Git outcome;
-- shutdown never bypasses validation;
+- shutdown safe-skip executes no Git command;
 - scheduler and watcher triggers call the same runner.
 
 ### GUI tests

@@ -51,7 +51,7 @@ URGithub's **core engine is cross-platform**.
 | Resident timer              |       ✓       |       ✓      |       ✓      |
 | Windows Task Scheduler      |       ✓       |       —      |       —      |
 | Startup task integration    |       ✓       | cron/systemd | launchd/cron |
-| Shutdown quick-push         |       ✓       |       —      |       —      |
+| Shutdown-triggered push    | disabled      | disabled     | disabled     |
 | Windows toast notifications |       ✓       |       —      |       —      |
 
 ### Important distinction
@@ -62,9 +62,8 @@ Windows-specific functionality includes:
 
 * Windows Task Scheduler
 * Windows startup tasks
-* Windows shutdown-event integration
+* Legacy shutdown-task removal (no shutdown push is installed)
 * Windows toast notifications
-* EventID 1074 shutdown detection
 
 Linux users should use `cron` or `systemd` for scheduling.
 
@@ -289,7 +288,7 @@ D:\Data\
         │   ├── registry.json    ← repository registry
         │   └── journal.jsonl    ← append-only event journal
         ├── reports\             ← report.html + archive\
-        ├── locks\               ← run.lock (stale after 15 s)
+        ├── locks\               ← OS-managed lock (released when process exits)
         ├── cache\
         └── credentials\
 ```
@@ -488,7 +487,7 @@ The primary commands are:
 | `--scan`               | Discover and scan repositories without synchronization |
 | `--sync`               | Run the complete synchronization pipeline              |
 | `--startup`            | Execute the startup trigger                            |
-| `--shutdown`           | Perform a shutdown-oriented quick push                 |
+| `--shutdown`           | Safe skip; no repository operation                     |
 | `--status`             | Display registration and repository status             |
 | `--verify`             | Verify registry entries and repository state           |
 | `--repos`              | List managed repositories                              |
@@ -562,13 +561,16 @@ python urgithub.py --run manual
 
 ---
 
-## Shutdown
+## Shutdown behavior
 
-Windows can invoke a shutdown-oriented quick-push when a user-initiated shutdown/restart event is detected.
+Shutdown-triggered synchronization is disabled. The former quick-push path bypassed the full scan pipeline and was not safe to retain.
 
-This mode is intentionally constrained because Windows shutdown provides limited time for applications to finish work. Each quick-push has a hard timeout (default **30 seconds**), and no report is shown.
+- The scheduler installer removes any legacy URGithub shutdown task.
+- The setup wizard no longer offers shutdown-task installation or requests UAC for it.
+- Running `python urgithub.py --shutdown` manually records a safe skip and performs no Git operation.
+- Normal startup, timer, file-change and manual runs use the full safety pipeline.
 
-The shutdown operation should therefore be treated differently from a normal full synchronization.
+Do not re-enable shutdown pushing until a bounded shutdown scan can hand off an exact validated commit SHA to the normal push gate.
 
 ---
 
@@ -603,9 +605,9 @@ Timer
      ↓
 URGithub scheduled trigger
 
-Windows shutdown event
+Shutdown event
      ↓
-URGithub quick-push trigger
+No task installed (shutdown push disabled)
 ```
 
 ---
@@ -922,7 +924,7 @@ Stage 6
 Enable startup integration
    ↓
 Stage 7
-Enable shutdown quick-push
+Keep shutdown trigger disabled
 ```
 
 This gives you an opportunity to validate the behavior before allowing automation to operate continuously.
@@ -1247,7 +1249,7 @@ The important architectural concept is that different triggers should converge i
                 └──────┬───────┘
                        │
                 ┌──────▼───────┐
-                │   Shutdown   │
+                │ Shutdown disabled │
                 └──────┬───────┘
                        │
                        ▼

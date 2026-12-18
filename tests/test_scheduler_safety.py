@@ -23,7 +23,8 @@ class ShutdownTaskSafetyTests(unittest.TestCase):
             }
             cfg.get.side_effect = lambda key, default=None: values.get(key, default)
             log = Mock()
-            with patch.object(scheduler, "deploy_launchers"), \
+            with patch.object(scheduler, "_is_windows", return_value=True), \
+                 patch.object(scheduler, "deploy_launchers"), \
                  patch.object(scheduler, "_remove_shutdown_task", return_value={"rc": 0}) as remove, \
                  patch.object(scheduler, "_create_shutdown") as create:
                 result = scheduler.install(cfg, log)
@@ -31,6 +32,14 @@ class ShutdownTaskSafetyTests(unittest.TestCase):
         self.assertTrue(result)
         remove.assert_called_once()
         create.assert_not_called()
+
+    def test_install_refuses_windows_scheduler_on_other_platforms(self):
+        cfg = Mock()
+        log = Mock()
+        with patch.object(scheduler, "_is_windows", return_value=False), \
+             patch.object(scheduler, "deploy_launchers") as deploy:
+            self.assertFalse(scheduler.install(cfg, log))
+        deploy.assert_not_called()
 
     def test_elevated_shutdown_install_is_disabled(self):
         self.assertFalse(scheduler.elevate_shutdown(None, Mock()))

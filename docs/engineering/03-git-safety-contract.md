@@ -8,7 +8,7 @@ URGithub can publish repository content to a remote. Primary hazards:
 - scan results become stale before push;
 - wrong repository, branch, remote or account is targeted;
 - concurrent runs mutate the same repository;
-- shutdown shortcut bypasses checks;
+- legacy shutdown shortcut (now disabled) would bypass checks;
 - partial Git failures are reported as success;
 - user changes are overwritten or discarded.
 
@@ -63,7 +63,7 @@ Recommended sequence:
 9. Verify remote ref now points to the pushed SHA (or a documented fast-forward descendant if concurrency policy permits).
 10. Journal exact before/after/pushed SHA and terminal status.
 
-The current implementation pushes `origin` (optionally `--all`) and the shutdown path pushes `origin HEAD`. These are not sufficient to prove exact validated commit identity. `push_all_branches` requires separate per-branch validation and must not bypass the single-branch safety model.
+The current implementation revalidates the scanned HEAD, branch, origin, upstream and clean worktree, then pushes an explicit full-SHA refspec for the current branch and verifies the remote ref. Push-all-branches is blocked because each branch requires independent validation. The shutdown path is a safe skip and runs no Git push.
 
 ## 5. Pull and merge policy
 
@@ -78,7 +78,7 @@ Do not run a merge against a symbolic upstream that changed after validation wit
 
 ## 6. Auto-commit policy
 
-Auto-commit is off by default. If enabled:
+Dirty-worktree auto-commit is currently blocked even if enabled in configuration. The staged index is not yet independently scanned. Future implementation requirements:
 - show the user that local changes may be staged and committed;
 - do not stage ignored files, secrets, or files excluded by policy;
 - do not blindly use `git add -A` until the exact candidate set has been validated;
@@ -90,13 +90,13 @@ The existing `git add -A` path is a high-risk point and requires tests for ignor
 
 ## 7. Shutdown mode
 
-Shutdown is best-effort, not privileged. It may:
+Shutdown-triggered pushing is currently disabled. The manual shutdown trigger records a safe skip and performs no Git operation. A future implementation may:
 - use only a previously persisted validation record if it proves exact SHA, repo identity, policy version, and age within a strict configured TTL; or
 - perform a bounded fresh scan and validation before pushing.
 
 Otherwise it must skip. It must never push merely because a registry entry says `active`.
 
-The existing quick-push path is disabled by this contract until safe replacement is implemented.
+The existing quick-push path is disabled in code; the scheduler installer removes any legacy shutdown task.
 
 ## 8. Git command construction
 
@@ -120,9 +120,11 @@ Global lock prevents overlapping app runs. Per-repository lock prevents future p
 - Branch or origin changed after scan => plan invalidated.
 - Detached HEAD => no automatic push.
 - Divergence => no force/rebase; worktree preserved.
-- Dirty tree with auto_commit disabled => no mutation.
-- Auto-commit with excluded/ignored/secret file => unsafe file not committed.
-- Shutdown without fresh validation => no push.
+- Dirty tree with auto_commit disabled => skipped, no mutation.
+- Dirty tree with auto_commit enabled => blocked, no mutation.
+- Push-all-branches => blocked.
+- Shutdown trigger => skipped, no Git command or push.
+- Unknown GitHub push permission => blocked.
 - Push failure/timeout => no false success.
 - Two simultaneous runs => only one lock owner.
 - Worktree and submodule edge cases => no path escape or accidental traversal.

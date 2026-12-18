@@ -17,14 +17,14 @@ What already ships:
 - [x] 23-point scan: branch, HEAD, remote, reachability, authorization, dirty state, secrets (name + content), file sizes, ahead/behind, per-file last commit
 - [x] Validation gates: secrets, oversize, divergence, unreachable remote, no permission, no remote, missing
 - [x] Safe sync: fetch + fast-forward-only pull; commit/push per policy
-- [x] Shutdown quick-push (EventID 1074, hard 30 s timeout, never blocks Windows)
+- [x] Disable unsafe shutdown quick-push; manual shutdown trigger is a safe skip
 - [x] Secret detection: filename globs + content regex, `allow_files` escape hatch
 - [x] Divergence protection (blocked, never clobbered)
 - [x] Repository quarantine workflow (3 scans + 7 days + user confirmation)
 - [x] Rename handling: GitHub renames and local renames both adopted automatically
 - [x] Dark-theme HTML report every run (cards, timeline, details, all-repos, files & last commit, security & size, drift)
 - [x] Append-only JSONL journal with before/after SHAs
-- [x] Windows Task Scheduler: startup, timer, shutdown tasks + launcher deploy
+- [x] Windows Task Scheduler: startup/timer tasks; installer removes legacy shutdown task
 - [x] Debounced file-change watcher
 - [x] Control Center GUI (Dashboard / Repos / Schedule / Settings / Logs / Help)
 - [x] Config CLI (`--config`) + full config schema

@@ -43,7 +43,7 @@ Written by `write_locator()` at registration; read by `Config.load()` on every i
 │
 └── .urgithub\                ← hidden internal data (never user-visible)
     ├── config.json           ← master configuration (schema below)
-    ├── shutdown-task.xml     ← generated XML for the SYSTEM shutdown task
+    ├── shutdown-task.xml     ← legacy template; not installed
     ├── database\
     │   ├── journal.jsonl     ← append-only history (Detail 5)
     │   └── registry.json     ← known-repos registry (schema below)
@@ -52,7 +52,7 @@ Written by `write_locator()` at registration; read by `Config.load()` on every i
     │   └── archive\
     │       └── report-2026-08-10T18-45-00.html   ← timestamped copies
     ├── locks\
-    │   └── run.lock          ← global run lock (PID; stale after 15 s)
+    │   └── run.lock          ← OS-managed global lock; released when process exits
     ├── cache\                ← reserved for gh/git metadata cache
     └── credentials\          ← credential *references* only (never tokens)
 ```
@@ -116,8 +116,8 @@ Defaults (`urgithub_core/config.py` — the program deep-merges any user file ov
 
   "shutdown": {
     "enabled": true,
-    "quick_push": true,
-    "timeout_seconds": 30,                // hard cap so shutdown is never blocked
+    "quick_push": false,
+    "timeout_seconds": 30,                // compatibility only; shutdown push disabled
     "open_report": false
   },
 
@@ -167,7 +167,7 @@ Defaults (`urgithub_core/config.py` — the program deep-merges any user file ov
 
   "triggers": {
     "startup": true,
-    "shutdown": true,
+    "shutdown": false,
     "every_hours": 3,                     // 0 disables
     "every_minutes": 0,                   // wins over every_hours when > 0
     "at_time": null,                      // "HH:MM", e.g. "21:15"
@@ -208,7 +208,7 @@ Location: `<base>\urgithub\.urgithub\database\registry.json`. Written atomically
 | `path` | absolute path of the working copy |
 | `url` | origin URL (sans `.git`), refreshed from `git remote get-url origin` during discovery |
 | `first_seen` / `last_seen` | UTC registration timestamps |
-| `last_scan_sha` | `head_sha` recorded at the last scan (7-char) |
+| `last_scan_sha` | `head_sha` recorded at the last scan (full object ID) |
 | `last_sync_sha` | commit SHA after the last successful push |
 | `status` | see below |
 | `auto_commit` | per-repo override of `commit_policy.auto_commit` (defaults to the global at discovery) |
@@ -230,7 +230,7 @@ Repos that disappear from `repos in github\` are flagged in reports — never si
 | `start.bat` | `urgithub --startup` | Startup trigger |
 | `scan.bat` | `urgithub --scan` | Manual scan only |
 | `sync.bat` | `urgithub --sync` | Manual full sync |
-| `shutdown.bat` | `urgithub --shutdown` | Quick push before shutdown |
+| `shutdown.bat` | `urgithub --shutdown` | Safe skip; no Git operation |
 | `schedule.bat` | `urgithub --run scheduled` | Scheduled-trigger entry (used by Task Scheduler) |
 | `manual.bat` | `urgithub --tray` | Control panel GUI |
 

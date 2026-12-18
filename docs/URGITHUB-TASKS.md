@@ -130,7 +130,7 @@ Four reproducible scenarios against throwaway temp repos:
 1. Normal change → scan → validate → commit → push
 2. `.env` created → **PUSH BLOCKED** (secret detected)
 3. Diverged history → **PUSH BLOCKED**
-4. Shutdown quick-push simulation
+4. Shutdown safe-skip simulation (must execute no Git command)
 
 Each script creates a temp base, runs the relevant trigger, and prints the
 outcome. They double as the demo you can show live.

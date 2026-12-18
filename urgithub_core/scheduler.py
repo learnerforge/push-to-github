@@ -118,7 +118,14 @@ def deploy_launchers(paths):
     return written
 
 
+def _is_windows():
+    return os.name == "nt"
+
+
 def install(cfg, log):
+    if not _is_windows():
+        log.error("Windows Task Scheduler is unavailable on this platform")
+        return False
     deploy_launchers(cfg.paths)
     triggers = cfg.get("triggers", {})
     results = []

@@ -129,7 +129,7 @@ finish():
    cfg = Config({}, base_location=base)
    cfg.register(checks.snapshot())   → registered=true, registered_at, snapshot, save
    write_locator(base)               → ~\.urgithub\base.txt
-   (optional) scheduler.install()    → startup/timer/shutdown tasks (+ UAC for shutdown)
+   (optional) scheduler.install()    → startup/timer tasks; removes legacy shutdown task
    └► success dialog → ready
 ```
 

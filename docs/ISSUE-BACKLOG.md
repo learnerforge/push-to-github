@@ -111,7 +111,7 @@ Acceptance criteria:
 
 - [ ] `--schedule install` on Linux writes a valid systemd unit (or prints a
       copy-paste crontab line).
-- [ ] The `shutdown` concept is gracefully skipped with a clear message.
+- [x] The `shutdown` concept is gracefully skipped with a clear message; no Git command runs.
 
 ---
 

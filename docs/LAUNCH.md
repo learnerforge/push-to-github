@@ -26,7 +26,7 @@ DISCOVER → SCAN → SECURITY → VALIDATE → SYNC → COMMIT → PUSH → JOU
 ```
 
 What makes it interesting is not "it pushes Git". It is that **every trigger —
-startup, shutdown, timer, file change, manual — enters the same gated
+startup, timer, file change and manual — enter the shared gated
 pipeline**, and anything unsafe (secrets, oversized files, divergence,
 unreachable remotes) blocks that repo instead of clobbering it.
 
@@ -67,7 +67,7 @@ Lead with the problem, not the feature list:
 > It can run on:
 >
 > - Windows startup
-> - shutdown
+> - shutdown (safe skip only; no Git mutation)
 > - scheduled intervals
 > - file changes
 > - manual triggers
@@ -92,7 +92,7 @@ Lead with the problem, not the feature list:
 | r/selfhosted | Local-first, no cloud, data stays on your machine |
 | r/Python | Standard library only, 23-point scan, real test suite |
 | r/github | GitHub CLI integration, quarantine workflow, first-run clone-all |
-| r/windows | Task Scheduler + shutdown quick-push |
+| r/windows | Task Scheduler startup/timer tasks; shutdown push disabled |
 | r/opensource | The transparency story (journal + report) |
 | DEV Community / Hashnode | Tutorial: "from a folder of repos to an auto-synced fleet" |
 | LinkedIn / X | Short version of the announcement; link for detail |

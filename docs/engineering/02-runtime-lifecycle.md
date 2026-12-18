@@ -110,7 +110,7 @@ Cancellation is cooperative:
 ## 9. Current implementation discrepancies to resolve
 
 - Current runner opens the journal run only after acquiring lock, which is acceptable, but environment-check failure returns before `close_run()`.
-- Current shutdown branch bypasses discovery and scan entirely.
-- Current `quick_push` pushes `HEAD` without confirming current commit was scanned or validated.
-- Current lock's 15-second age heuristic can steal a live run.
+- Shutdown quick-push is disabled; the manual trigger records a safe skip and runs no Git command.
+- The global lock uses OS-managed advisory locking; no age-based stale-lock stealing remains.
+- Remaining lifecycle gaps are watcher event efficiency, GUI runtime verification and richer recovery UX.
 - Current run report is generated inside pipeline, but exceptions outside the reporter block can still leave lifecycle records incomplete.

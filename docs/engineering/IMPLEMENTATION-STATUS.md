@@ -1,6 +1,6 @@
 # Implementation Status — 18 December 2026
 
-**Code commit tested:** 7220ca01e54190096578caa06f4b7ae1b423dfa1  
+**Code commit tested:** 06ffe17d61174f9f3d1f813d391422786de33fbb  
 **Branch:** main  
 **Release status:** development; not production-ready
 
@@ -8,7 +8,7 @@ This is the authoritative status of the current implementation. Older specificat
 
 ## Verification evidence
 
-For commit 7220ca01e54190096578caa06f4b7ae1b423dfa1:
+For commit 06ffe17d61174f9f3d1f813d391422786de33fbb:
 
 | Check | Result |
 |---|---|
@@ -32,7 +32,7 @@ These results verify the tested core paths on the listed CI runners. They do not
 
 ### Shutdown
 - Shutdown-triggered pushing is disabled.
-- The manual shutdown trigger is a safe skip and executes no Git command.
+- The manual shutdown trigger is a safe skip; it skips Git and GitHub CLI environment checks and executes no repository command.
 - Configuration migration turns off legacy shutdown settings.
 - The scheduler installer removes the legacy shutdown task; it reports failure if deletion is denied.
 - Windows Task Scheduler installation is explicitly Windows-only.
@@ -69,7 +69,8 @@ These results verify the tested core paths on the listed CI runners. They do not
 - An incomplete watcher snapshot never triggers automatic synchronization. The polling debounce timer restarts on each observed change.
 
 ### Persistence and reporting
-- Corrupt config/registry files are copied to timestamped recovery backups where possible.
+- Config files are capped at 1 MiB and registry files at 8 MiB.
+- Corrupt/oversized config or registry files are copied to timestamped recovery backups where possible. For files larger than twice the configured size budget, the original is preserved and duplicate backup is skipped to avoid uncontrolled disk use.
 - Corrupt state is not treated as empty defaults; reads/mutations are blocked and the original file is not overwritten.
 - Valid config/registry writes use a unique temporary file, flush/fsync, atomic replace and parent-directory fsync where supported.
 - Remote URLs are sanitized before entering scan results and journal records.

@@ -10,7 +10,7 @@ No code is considered verified because it was reviewed visually. Record exact co
 
 The unittest suite currently covers:
 - OS-managed lock contention and release;
-- corrupt config/registry preservation, backup and blocked mutation;
+- corrupt/oversized config/registry preservation, backup, size caps and blocked mutation;
 - atomic registry persistence;
 - strict per-file and total repository byte budgets;
 - rejected unsafe regex patterns and broad allowlist warnings;
@@ -21,14 +21,14 @@ The unittest suite currently covers:
 - bounded subprocess output and timeout handling;
 - bounded journal tail reads and GUI event queue;
 - bounded watcher snapshots and incomplete-snapshot suppression;
-- shutdown safe-skip and legacy scheduled-task removal;
+- shutdown safe-skip without Git/GitHub CLI calls and legacy scheduled-task removal;
 - cross-platform folder-open command selection.
 
 ## 3. Current CI matrix
 
 The workflow runs Python 3.11, 3.12, 3.13, 3.14 and 3.15 on Ubuntu, Windows and macOS (15 jobs). It runs compileall and unittest discovery. Secret scanning uses Gitleaks 8.30.1; CodeQL Advanced uses v4.
 
-For commit 7220ca01e54190096578caa06f4b7ae1b423dfa1, all 15 Python jobs, Gitleaks 8.30.1 and CodeQL Advanced v4 passed.
+For commit 06ffe17d61174f9f3d1f813d391422786de33fbb, all 15 Python jobs, Gitleaks 8.30.1 and CodeQL Advanced v4 passed.
 
 Integration tests use local bare remotes and do not contact GitHub. This does not prove a real user's GitHub permissions, remote protection rules or credentials.
 

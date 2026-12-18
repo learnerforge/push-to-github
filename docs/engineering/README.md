@@ -36,7 +36,7 @@ The following safeguards are implemented:
 - Common catastrophic regex patterns are rejected. Broad allowlist globs produce visible warnings.
 - Git/GitHub subprocess output is streamed through concurrent pipe readers and capped to 4 MiB per stream in memory.
 - Journal tail reads, GUI event queue and watcher snapshots have explicit bounds.
-- Corrupt config/registry files are backed up; mutations are blocked until recovery. Valid writes use atomic replacement and fsync.
+- Config/registry files are capped at 1 MiB / 8 MiB. Corrupt or oversized files are preserved, mutations are blocked, and valid writes use atomic replacement plus fsync.
 - Run closure and lock release are guaranteed through cleanup; partial work is reported as partial.
 
 Important remaining gaps:

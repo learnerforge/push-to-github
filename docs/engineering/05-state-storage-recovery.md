@@ -28,7 +28,7 @@ Loading config must distinguish:
 - valid but incomplete config;
 - invalid field types/ranges.
 
-Malformed or unreadable config is backed up to a timestamped recovery copy where possible. The in-memory config carries a load error; reads and saves that could proceed with defaults are blocked, and the original is not overwritten.
+Config files are capped at 1 MiB and registry files at 8 MiB. Oversized, malformed or unreadable state is backed up to a timestamped recovery copy where possible. If a corrupt file exceeds twice its size budget, the original is preserved and duplicate backup is skipped to avoid uncontrolled disk use. Reads and saves that could proceed with defaults are blocked.
 
 Add a schema version while preserving legacy compatibility. Validate timeouts, paths, regex patterns, thresholds, booleans, lists and URLs. Reject dangerous values with an actionable message.
 

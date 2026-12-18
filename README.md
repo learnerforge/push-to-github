@@ -130,7 +130,7 @@ python urgithub.py
 | ⇉ **Divergence protection** | If the local and remote histories diverged, the repo is **blocked** instead of clobbered. You review, you decide. |
 | ▤ **HTML reports** | A dark, GitHub-themed activity report after **every** run — cards, timeline, per-repo details, and per-file last-commit dates. |
 | ◷ **Startup / scheduled** | Windows Task Scheduler runs it at logon and on a repeating timer. Shutdown-triggered pushing is disabled. |
-| ✎ **File-change triggering** | A debounced watcher fires a full run when your repos folder changes — edit, save, done. |
+| ✎ **File-change triggering** | A bounded polling watcher fires only after a complete snapshot and quiet period; incomplete snapshots pause automatic triggers. |
 | ▣ **Repository quarantine** | Repos confirmed deleted on GitHub are moved to `deleted repos\` — never silently deleted, and only with your confirmation. |
 | ◈ **No third-party deps** | Pure Python standard library. No `pip install`, no build step, no daemon. |
 | ≣ **Full audit trail** | Every action journaled to an append-only JSONL file with before/after SHAs. |

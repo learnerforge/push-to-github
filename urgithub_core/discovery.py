@@ -216,12 +216,41 @@ class Discovery:
 
     # -- GitHub reconciliation ------------------------------------------
 
+    def _is_managed_repo_path(self, path):
+        """Confirm a registry path is a real worktree root inside our workspace."""
+        candidate = Path(path)
+        try:
+            if candidate.is_symlink():
+                return False
+            workspace = self.paths.repos.resolve(strict=True)
+            resolved = candidate.resolve(strict=True)
+            resolved.relative_to(workspace)
+        except (OSError, RuntimeError, ValueError):
+            return False
+
+        top = gitops.run_git(
+            ["rev-parse", "--show-toplevel"], cwd=resolved, timeout=15
+        )
+        if top.returncode != 0 or top.stdout_truncated or not top.stdout.strip():
+            return False
+        try:
+            return Path(top.stdout.strip()).samefile(resolved)
+        except OSError:
+            return False
+
     def _reconcile(self, github_names):
         for name, entry in list(self.registry.data.items()):
             if entry.get("status") in ("quarantined", "deleted"):
                 continue
             local_path = Path(entry.get("path", ""))
             if not local_path.is_dir() or not (local_path / ".git").exists():
+                continue
+            if not self._is_managed_repo_path(local_path):
+                self.log.error(
+                    "[%s] registry path is outside the managed workspace or is not a worktree root; "
+                    "remote reconciliation and quarantine skipped",
+                    name,
+                )
                 continue
             if name in github_names:
                 entry["deletion_hits"] = 0
@@ -298,6 +327,13 @@ class Discovery:
         self._quarantine(name, entry, local_path)
 
     def _quarantine(self, name, entry, local_path):
+        if not self._is_managed_repo_path(local_path):
+            self.log.error(
+                "[%s] quarantine refused: path is outside the managed workspace or is not a worktree root",
+                name,
+            )
+            self.event("fail", name, reason="quarantine path identity check failed")
+            return
         dest = self.paths.deleted / name
         counter = 1
         while dest.exists():

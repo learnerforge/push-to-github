@@ -1,6 +1,6 @@
 import os
 import subprocess
-import tempfile
+import threading
 import time
 
 NON_INTERACTIVE_ENV = {
@@ -40,41 +40,42 @@ def _read_capped(handle, max_bytes):
     return os.fsdecode(raw), truncated
 
 
-def _run_bounded(command, cwd=None, timeout=60, max_output_bytes=DEFAULT_MAX_OUTPUT_BYTES):
-    """Run a process with disk-backed capture and bounded in-memory output."""
-    started = time.monotonic()
+def _drain_pipe(pipe, limit, target):
+    """Drain a child pipe while retaining no more than limit bytes."""
+    captured = bytearray()
+    truncated = False
     try:
-        with tempfile.TemporaryFile() as stdout_file, tempfile.TemporaryFile() as stderr_file:
-            timed_out = False
-            try:
-                completed = subprocess.run(
-                    command,
-                    cwd=cwd,
-                    stdout=stdout_file,
-                    stderr=stderr_file,
-                    env=merged_env(),
-                    timeout=timeout,
-                    check=False,
-                )
-                returncode = completed.returncode
-            except subprocess.TimeoutExpired:
-                timed_out = True
-                returncode = 124
-            stdout, stdout_truncated = _read_capped(stdout_file, max_output_bytes)
-            stderr, stderr_truncated = _read_capped(stderr_file, max_output_bytes)
-            if (stdout_truncated or stderr_truncated) and not timed_out:
-                # A successful command with incomplete captured output is not
-                # a successful result from the caller's point of view.
-                returncode = 125
-            return _Result(
-                returncode,
-                stdout,
-                stderr,
-                stdout_truncated=stdout_truncated,
-                stderr_truncated=stderr_truncated,
-                timed_out=timed_out,
-                duration_seconds=time.monotonic() - started,
-            )
+        while True:
+            chunk = pipe.read(65536)
+            if not chunk:
+                break
+            remaining = limit - len(captured)
+            if remaining > 0:
+                captured.extend(chunk[:remaining])
+            if len(chunk) > max(0, remaining):
+                truncated = True
+    finally:
+        try:
+            pipe.close()
+        except OSError:
+            pass
+    target["data"] = bytes(captured)
+    target["truncated"] = truncated
+
+
+def _run_bounded(command, cwd=None, timeout=60, max_output_bytes=DEFAULT_MAX_OUTPUT_BYTES):
+    """Run a process with streaming pipes and strict in-memory output caps."""
+    started = time.monotonic()
+    limit = max(1, int(max_output_bytes))
+    try:
+        process = subprocess.Popen(
+            command,
+            cwd=cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=merged_env(),
+            bufsize=0,
+        )
     except FileNotFoundError:
         tool = command[0] if command else "process"
         return _Result(127, "", f"{tool} not found on PATH",
@@ -82,6 +83,44 @@ def _run_bounded(command, cwd=None, timeout=60, max_output_bytes=DEFAULT_MAX_OUT
     except OSError as exc:
         return _Result(126, "", str(exc)[:500],
                        duration_seconds=time.monotonic() - started)
+
+    stdout_data = {}
+    stderr_data = {}
+    readers = [
+        threading.Thread(target=_drain_pipe, args=(process.stdout, limit, stdout_data), daemon=True),
+        threading.Thread(target=_drain_pipe, args=(process.stderr, limit, stderr_data), daemon=True),
+    ]
+    for reader in readers:
+        reader.start()
+
+    timed_out = False
+    try:
+        process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        process.kill()
+        process.wait()
+
+    for reader in readers:
+        reader.join()
+
+    stdout = os.fsdecode(stdout_data.get("data", b""))
+    stderr = os.fsdecode(stderr_data.get("data", b""))
+    stdout_truncated = bool(stdout_data.get("truncated"))
+    stderr_truncated = bool(stderr_data.get("truncated"))
+    returncode = 124 if timed_out else process.returncode
+    if (stdout_truncated or stderr_truncated) and not timed_out:
+        # Incomplete output must never be parsed as a successful result.
+        returncode = 125
+    return _Result(
+        returncode,
+        stdout,
+        stderr,
+        stdout_truncated=stdout_truncated,
+        stderr_truncated=stderr_truncated,
+        timed_out=timed_out,
+        duration_seconds=time.monotonic() - started,
+    )
 
 
 def run_git(args, cwd=None, timeout=60, max_output_bytes=DEFAULT_MAX_OUTPUT_BYTES):

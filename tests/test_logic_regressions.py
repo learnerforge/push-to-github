@@ -147,7 +147,7 @@ class LogicRegressionTests(unittest.TestCase):
         transport_error = SimpleNamespace(returncode=124, stdout="", stderr="timeout", stdout_truncated=False)
         remote_has_sha = SimpleNamespace(
             returncode=0,
-            stdout=f"{sha}\\trefs/heads/main\\n",
+            stdout=f"{sha}\trefs/heads/main\n",
             stderr="",
             stdout_truncated=False,
         )

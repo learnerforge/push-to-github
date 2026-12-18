@@ -18,6 +18,9 @@ The unittest suite currently covers:
 - exact-SHA push to a temporary bare remote and remote-ref verification;
 - stale HEAD rejection and fast-forward result reporting;
 - GitHub push permission fail-closed behavior;
+- managed-workspace path containment, repository-name validation and safe rename/quarantine behavior;
+- credential removal from stored/rendered remote URLs;
+- binary/non-UTF-8 outgoing blobs fail-closed behavior;
 - bounded subprocess output and timeout handling;
 - bounded journal tail reads and GUI event queue;
 - bounded watcher snapshots and incomplete-snapshot suppression;
@@ -28,7 +31,9 @@ The unittest suite currently covers:
 
 The workflow runs Python 3.11, 3.12, 3.13, 3.14 and 3.15 on Ubuntu, Windows and macOS (15 jobs). It runs compileall and unittest discovery. Secret scanning uses Gitleaks 8.30.1; CodeQL Advanced uses v4.
 
-For commit 06ffe17d61174f9f3d1f813d391422786de33fbb, all 15 Python jobs, Gitleaks 8.30.1 and CodeQL Advanced v4 passed.
+For baseline commit 06ffe17d61174f9f3d1f813d391422786de33fbb, all 15 Python jobs, Gitleaks 8.30.1 and CodeQL Advanced v4 passed.
+
+Current code HEAD is 071ba75c3afe4a847c4af542092c5ebb48c1faa5. Its Python tests, CodeQL and Secret Scan were newly queued at the time of this update; verify all workflows before treating that commit as fully checked.
 
 Integration tests use local bare remotes and do not contact GitHub. This does not prove a real user's GitHub permissions, remote protection rules or credentials.
 
@@ -37,7 +42,7 @@ Integration tests use local bare remotes and do not contact GitHub. This does no
 The following are not yet fully covered:
 - staged-index scanning and dirty auto-commit (feature remains blocked);
 - per-branch authorization and push-all-branches (feature remains blocked);
-- binary and Git LFS object inspection;
+- full binary and Git LFS object inspection (outgoing binary/LFS blobs currently fail closed rather than being inspected);
 - worktree, nested submodule and unusual filename cases;
 - a real Windows Task Scheduler install/uninstall smoke test in a disposable VM;
 - GUI visual/runtime tests on interactive desktop sessions;

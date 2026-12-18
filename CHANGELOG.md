@@ -28,5 +28,5 @@ All notable user-visible changes are recorded here. The project is not yet at a 
 
 ### Known limitations
 - Dirty-worktree auto-commit, push-all-branches and shutdown pushing remain disabled.
-- Binary files are not text-scanned; Git LFS pointers block push.
+- Outgoing binary/non-UTF-8 blobs and Git LFS pointers now mark history validation incomplete and block push; existing/baseline binary files remain outside text scanning.
 - Native filesystem notifications, complete GUI visual tests, packaging and performance benchmarks remain future work.

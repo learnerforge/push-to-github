@@ -10,7 +10,7 @@ The scanner must define its scope explicitly:
 - tracked files in the commit/tree under evaluation;
 - untracked, non-ignored files only when they could be included by an enabled auto-commit policy;
 - staged/index content separately from working-tree content;
-- symlinks, submodules, Git LFS pointers and nested repositories handled deliberately.
+- symlinks, submodules, Git LFS pointers, binary/non-UTF-8 outgoing blobs and nested repositories handled deliberately.
 
 Do not silently exclude a file from all security checks merely because it matches an allowlist. An allow rule must be narrow, visible in the report, and must not suppress unrelated size or commit-tree checks unless explicitly documented.
 

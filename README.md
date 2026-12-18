@@ -125,7 +125,7 @@ python urgithub.py
 | | |
 |---|---|
 | ◆ **Automatic discovery** | Finds every repo under `repos in github\` and reconciles it against `gh repo list`. On the first run it **clones your entire GitHub account** — private repos and forks included (unless `skip_forks`). |
-| ▲ **Secret detection** | Scans configured filename/content patterns and outgoing commit history. Findings, incomplete coverage and uninspectable outgoing blobs block push. This is pattern-based detection, not a guarantee that every secret is found; binary files are not text-scanned and Git LFS pointers block push. |
+| ▲ **Secret detection** | Scans configured filename/content patterns and outgoing commit history. Findings, incomplete coverage and uninspectable outgoing blobs block push. This is pattern-based detection, not a guarantee that every secret is found; outgoing binary/non-UTF-8 blobs and Git LFS pointers block push until inspected; existing/baseline binary files are not text-scanned. |
 | ⟳ **Automatic sync** | Fetch → fast-forward-only integration → exact-SHA push of an existing, fully validated clean commit → remote-ref verification. Dirty-worktree auto-commit is disabled. Never `reset`, `--force`, `rebase` or `clean`. |
 | ⇉ **Divergence protection** | If the local and remote histories diverged, the repo is **blocked** instead of clobbered. You review, you decide. |
 | ▤ **HTML reports** | A dark, GitHub-themed activity report after **every** run — cards, timeline, per-repo details, and per-file last-commit dates. |

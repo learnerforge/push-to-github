@@ -1,6 +1,6 @@
 # Implementation Status — 18 December 2026
 
-**Current code commit:** a6ac8c9f120f04822e2df7358fbab9840b8ae35a  
+**Current code commit:** 071ba75c3afe4a847c4af542092c5ebb48c1faa5  
 **Branch:** main  
 **Release status:** development; not production-ready
 
@@ -20,7 +20,7 @@ The last fully verified baseline commit was 06ffe17d61174f9f3d1f813d391422786de3
 
 The Python workflow runs compileall and unittest discovery across a 15-job OS/Python matrix. GitHub Actions checkout v7 and setup-python v7 are used. Integration tests create temporary local Git repositories and bare remotes; they never push to a real user repository.
 
-For current HEAD a6ac8c9f120f04822e2df7358fbab9840b8ae35a, Gitleaks passed; CodeQL and the Python matrix were queued/in progress when this status was last checked. Do not treat the current HEAD as fully verified until all 15 Python jobs and both security workflows complete successfully. The tests do not verify an interactive GUI session, a packaged installer, real user repositories, long-duration performance, or every Windows Task Scheduler configuration.
+For current HEAD 071ba75c3afe4a847c4af542092c5ebb48c1faa5, Python tests, CodeQL and Secret Scan were newly queued when this status was last checked. Do not treat the current HEAD as fully verified until all 15 Python jobs and both security workflows complete successfully. The tests do not verify an interactive GUI session, a packaged installer, real user repositories, long-duration performance, or every Windows Task Scheduler configuration.
 
 ## Implemented safeguards
 
@@ -43,8 +43,8 @@ For current HEAD a6ac8c9f120f04822e2df7358fbab9840b8ae35a, Gitleaks passed; Code
 - Truncated, unreadable or otherwise incomplete scans cannot authorize a push.
 - Outgoing history is scanned in commit order, including intermediate versions later deleted.
 - Outgoing-history budgets are 1,000 commits, 5,000 changed blobs and 64 MiB total blob content; each blob must fit the configured per-file scan cap.
-- A Git LFS pointer or an uninspectable submodule/non-blob marks history validation incomplete.
-- Binary files are skipped by text-content scanning; this is a documented limitation.
+- A Git LFS pointer, binary/non-UTF-8 outgoing blob or uninspectable submodule/non-blob marks history validation incomplete and blocks push.
+- Existing/baseline binary files are not text-scanned by the working-tree text scanner. New binary content in outgoing commits requires manual review until a binary-aware scanner exists.
 - Common catastrophic regex patterns are rejected. Invalid patterns or invalid scan limits make the scan incomplete.
 - Broad allowlist globs produce warnings because allowed files bypass secret scanning.
 - Secret values are not included in findings or logs.
@@ -90,7 +90,7 @@ Do not re-enable these by changing configuration defaults or removing guards:
 1. Dirty-worktree automatic commit — requires exact staged-index scanning and race-safe index validation.
 2. Push-all-branches — requires independent scan and authorization for every branch.
 3. Shutdown push — requires a bounded shutdown handoff of a previously validated exact SHA.
-4. Binary/Git LFS content scanning — binary files are not inspected as text; LFS pointers block push.
+4. Binary/Git LFS content scanning — outgoing binary/non-UTF-8 blobs and LFS pointers block push; full object inspection is not implemented.
 
 ## Remaining engineering work
 
@@ -109,7 +109,7 @@ Do not re-enable these by changing configuration defaults or removing guards:
 
 ## Next implementation order
 
-1. Add full binary/LFS inspection and additional scanner path cases.
+1. Add full binary/LFS inspection and additional scanner path cases; outgoing uninspectable blobs already fail closed.
 2. Add schema versioning and recovery UI.
 3. Add per-repository locking before parallel work.
 4. Finish GUI health/security centre and visual/runtime tests.

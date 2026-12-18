@@ -41,7 +41,7 @@ The following safeguards are implemented and tracked in [implementation status](
 Important remaining gaps:
 
 - Dirty-worktree auto-commit and push-all-branches are blocked pending independent staged-index/per-branch validation.
-- Binary files are not content-scanned; Git LFS pointers and uninspectable objects block push.
+- Outgoing binary/non-UTF-8 blobs, Git LFS pointers and uninspectable objects mark history incomplete and block push. Existing/baseline binary files are not text-scanned.
 - The watcher is a bounded polling fallback, not a native filesystem event watcher.
 - Regex safeguards are conservative heuristics, not a hard execution-time sandbox.
 - Schema versioning, richer config/registry recovery UI, and broader worktree/submodule integration tests remain.

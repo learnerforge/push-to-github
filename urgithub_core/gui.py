@@ -79,9 +79,9 @@ class ControlCenter:
         self._json_text = None
         self._ui_queue = queue.Queue()
         self.root = root if root is not None else tk.Tk()
-        self.root.title("URGithub Control Center")
-        self.root.geometry("980x660")
-        self.root.minsize(840, 560)
+        self.root.title("URGithub")
+        self.root.geometry("1120x740")
+        self.root.minsize(900, 620)
         self.root.protocol("WM_DELETE_WINDOW", self._quit)
         self._build_shell()
         self._attach_handler()
@@ -120,50 +120,89 @@ class ControlCenter:
     def _build_shell(self):
         import tkinter as tk
 
-        header = tk.Frame(self.root, bg=PANEL, padx=16, pady=10)
+        # GitHub Desktop-inspired shell. This layer is presentation-only:
+        # existing commands, pages, and pipeline callbacks remain unchanged.
+        self.root.configure(bg=BG)
+        self.root.title("URGithub")
+        self.root.geometry("1120x740")
+        self.root.minsize(900, 620)
+        self.root.option_add("*Font", ("Segoe UI", 10))
+        self.root.option_add("*Button.Relief", "flat")
+        self.root.option_add("*Button.BorderWidth", 0)
+        self.root.option_add("*Button.Cursor", "hand2")
+
+        header = tk.Frame(self.root, bg=PANEL, padx=22, pady=13,
+                          highlightthickness=1, highlightbackground="#d0d7de")
         header.pack(fill="x")
-        tk.Label(header, text="URGithub", font=("Segoe UI", 18, "bold"), fg=SIDEBAR, bg=PANEL).pack(side="left")
-        self._header_lbl = tk.Label(header, text="", font=("Segoe UI", 10), bg=PANEL)
-        self._header_lbl.pack(side="left", padx=12)
+        brand = tk.Frame(header, bg=PANEL)
+        brand.pack(side="left")
+        tk.Label(brand, text="●", font=("Segoe UI", 17, "bold"),
+                 fg="#0969da", bg=PANEL).pack(side="left", padx=(0, 9))
+        tk.Label(brand, text="URGithub", font=("Segoe UI", 17, "bold"),
+                 fg="#1f2328", bg=PANEL).pack(side="left")
+        tk.Label(brand, text="DESKTOP", font=("Segoe UI", 8, "bold"),
+                 fg="#57606a", bg="#f6f8fa", padx=7, pady=3).pack(side="left", padx=10)
+        self._header_lbl = tk.Label(header, text="", font=("Segoe UI", 9),
+                                    fg="#57606a", bg=PANEL, anchor="e")
+        self._header_lbl.pack(side="right", padx=(16, 0), fill="x", expand=True)
 
         body = tk.Frame(self.root, bg=BG)
         body.pack(fill="both", expand=True)
-        sidebar = tk.Frame(body, bg=SIDEBAR, width=180)
+        sidebar = tk.Frame(body, bg="#f6f8fa", width=205,
+                           highlightthickness=1, highlightbackground="#d8dee4")
         sidebar.pack(side="left", fill="y")
         sidebar.pack_propagate(False)
+
+        tk.Label(sidebar, text="WORKSPACE", bg="#f6f8fa", fg="#6e7781",
+                 font=("Segoe UI", 8, "bold"), anchor="w").pack(fill="x", padx=18, pady=(23, 9))
         self._content = tk.Frame(body, bg=BG)
         self._content.pack(side="left", fill="both", expand=True)
 
         self._nav_buttons = {}
-        for name, label in (("dashboard", "Dashboard"), ("repos", "Repositories"),
-                            ("schedule", "Schedule"), ("settings", "Settings"),
-                            ("logs", "Logs"), ("help", "Help")):
+        navigation = (("dashboard", "⌂   Overview"), ("repos", "▤   Repositories"),
+                      ("schedule", "◷   Automation"), ("settings", "⚙   Settings"),
+                      ("logs", "≡   Activity"), ("help", "?   Help & About"))
+        for name, label in navigation:
             btn = tk.Button(sidebar, text=label, command=lambda n=name: self._show(n),
-                            bg=SIDEBAR, fg=SIDEBAR_FG, activebackground=SIDEBAR_ACTIVE,
-                            activeforeground="#ffffff", relief="flat", anchor="w",
-                            padx=18, pady=11, font=("Segoe UI", 11), bd=0)
-            btn.pack(fill="x")
+                            bg="#f6f8fa", fg="#57606a", activebackground="#eaeef2",
+                            activeforeground="#1f2328", relief="flat", anchor="w",
+                            padx=17, pady=11, font=("Segoe UI", 10), bd=0,
+                            highlightthickness=0)
+            btn.pack(fill="x", padx=9, pady=2)
             self._nav_buttons[name] = btn
 
-        statusbar = tk.Frame(self.root, bg="#eaeef2", padx=12, pady=5)
+        footer = tk.Frame(sidebar, bg="#f6f8fa")
+        footer.pack(side="bottom", fill="x", padx=17, pady=17)
+        tk.Frame(footer, bg="#d8dee4", height=1).pack(fill="x", pady=(0, 10))
+        tk.Label(footer, text="LOCAL REPOSITORY MANAGER", bg="#f6f8fa",
+                 fg="#6e7781", font=("Segoe UI", 7, "bold"), anchor="w").pack(fill="x")
+        tk.Label(footer, text="Lightweight · Python desktop", bg="#f6f8fa",
+                 fg="#6e7781", font=("Segoe UI", 8), anchor="w").pack(fill="x", pady=(4, 0))
+
+        statusbar = tk.Frame(self.root, bg="#f6f8fa", padx=15, pady=7,
+                             highlightthickness=1, highlightbackground="#d8dee4")
         statusbar.pack(fill="x", side="bottom")
-        self._status_lbl = tk.Label(statusbar, text="", bg="#eaeef2", anchor="w")
+        self._status_lbl = tk.Label(statusbar, text="", bg="#f6f8fa",
+                                    fg="#57606a", anchor="w", font=("Segoe UI", 8))
         self._status_lbl.pack(side="left", fill="x", expand=True)
-        self._next_lbl = tk.Label(statusbar, text="", bg="#eaeef2", anchor="e")
+        self._next_lbl = tk.Label(statusbar, text="", bg="#f6f8fa",
+                                  fg="#57606a", anchor="e", font=("Segoe UI", 8))
         self._next_lbl.pack(side="right")
 
     def _show(self, name):
         import tkinter as tk
 
-        for n, btn in self._nav_buttons.items():
-            if n == name:
-                btn.configure(bg=PANEL, fg=SIDEBAR)
+        for nav_name, btn in self._nav_buttons.items():
+            if nav_name == name:
+                btn.configure(bg="#ddf4ff", fg="#0969da",
+                              activebackground="#ddf4ff", font=("Segoe UI", 10, "bold"))
             else:
-                btn.configure(bg=SIDEBAR, fg=SIDEBAR_FG)
+                btn.configure(bg="#f6f8fa", fg="#57606a",
+                              activebackground="#eaeef2", font=("Segoe UI", 10))
         self.output = None
         for child in self._content.winfo_children():
             child.destroy()
-        frame = tk.Frame(self._content, bg=BG, padx=18, pady=14)
+        frame = tk.Frame(self._content, bg=BG, padx=26, pady=22)
         frame.pack(fill="both", expand=True)
         getattr(self, f"_build_{name}")(frame)
         self._refresh_statusbar()

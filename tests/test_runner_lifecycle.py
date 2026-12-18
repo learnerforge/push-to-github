@@ -24,6 +24,25 @@ class FakeConfig:
 
 
 class RunnerLifecycleTests(unittest.TestCase):
+    def test_shutdown_safe_skip_does_not_call_git_or_gh(self):
+        cfg = FakeConfig()
+        journal = Mock()
+        journal.open_run.return_value = "run-shutdown"
+        lock = Mock()
+        lock.acquire.return_value = True
+        with patch.object(runner.Config, "load", return_value=cfg), \
+             patch.object(runner, "setup_logging", return_value=Mock()), \
+             patch.object(runner, "Journal", return_value=journal), \
+             patch.object(runner, "RunLock", return_value=lock), \
+             patch.object(runner.gitops, "run_git", side_effect=AssertionError("git must not run")), \
+             patch.object(runner.gitops, "run_gh", side_effect=AssertionError("gh must not run")), \
+             patch.object(runner, "_run_pipeline", return_value="partial"):
+            result = runner.run_trigger("shutdown")
+
+        self.assertEqual(result, 0)
+        journal.close_run.assert_called_once_with("run-shutdown", "shutdown", "partial")
+        lock.release.assert_called_once()
+
     def test_preflight_failure_closes_run_and_releases_lock(self):
         cfg = FakeConfig()
         journal = Mock()

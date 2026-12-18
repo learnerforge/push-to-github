@@ -22,8 +22,8 @@ TRIGGERS = {
 INTERACTIVE_TRIGGERS = ("manual_scan", "manual_sync")
 
 
-def _light_env_check(paths, require_gh=True):
-    git_ok = gitops.run_git(["--version"]).returncode == 0
+def _light_env_check(paths, require_gh=True, require_git=True):
+    git_ok = gitops.run_git(["--version"]).returncode == 0 if require_git else True
     gh_ok = gitops.run_gh(["auth", "status"]).returncode == 0 if require_gh else True
     base_ok = bool(paths) and paths.base_location.is_dir()
     return git_ok, gh_ok, base_ok
@@ -199,7 +199,11 @@ def run_trigger(trigger, interactive=None):
         run_id = journal.open_run(trigger)
         log.info("Run started [%s] run_id=%s", trigger, run_id)
 
-        git_ok, gh_ok, base_ok = _light_env_check(paths, require_gh=trigger != "shutdown")
+        git_ok, gh_ok, base_ok = _light_env_check(
+            paths,
+            require_gh=trigger != "shutdown",
+            require_git=trigger != "shutdown",
+        )
         if not (git_ok and gh_ok and base_ok):
             _journal_phase(log, journal, run_id, trigger, "env-check", "env_fail",
                            {"git": git_ok, "github_auth": gh_ok, "base_location": base_ok})

@@ -103,14 +103,25 @@ class SyncEngine:
         result = SyncResult(scan.repo)
         result.before_sha = scan.head_sha
 
+        if scan.has_upstream and scan.upstream_ref != f"origin/{scan.branch}":
+            result.action = "blocked"
+            result.reason = "upstream must match origin and the current branch"
+            self._j("sync", "blocked", {"reason": result.reason}, repo=scan.repo)
+            return result
+
         # Revalidate the exact state that was scanned before doing any mutation.
         current_head = gitops.run_git(["rev-parse", "HEAD"], cwd=path, timeout=15)
         current_branch = gitops.run_git(["symbolic-ref", "--short", "HEAD"], cwd=path, timeout=15)
         current_remote = gitops.run_git(["remote", "get-url", "origin"], cwd=path, timeout=15)
         current_status = gitops.run_git(["status", "--porcelain"], cwd=path, timeout=20)
-        if any(item.returncode != 0 or item.stdout_truncated for item in (
-            current_head, current_branch, current_remote, current_status
-        )):
+        current_upstream_ref = (
+            gitops.run_git(["rev-parse", "--abbrev-ref", "@{u}"], cwd=path, timeout=15)
+            if scan.has_upstream else None
+        )
+        initial_checks = [current_head, current_branch, current_remote, current_status]
+        if current_upstream_ref is not None:
+            initial_checks.append(current_upstream_ref)
+        if any(item.returncode != 0 or item.stdout_truncated for item in initial_checks):
             result.action = "blocked"
             result.reason = "repository state could not be revalidated"
             self._j("sync", "blocked", {"reason": result.reason}, repo=scan.repo)
@@ -120,6 +131,10 @@ class SyncEngine:
             or current_branch.stdout.strip() != scan.branch
             or gitops.sanitize_remote_url(current_remote.stdout.strip()) != scan.remote_url
             or current_status.stdout.strip()
+            or (
+                current_upstream_ref is not None
+                and current_upstream_ref.stdout.strip() != scan.upstream_ref
+            )
         ):
             result.action = "blocked"
             result.reason = "repository changed after scan; a fresh scan is required"
@@ -137,6 +152,19 @@ class SyncEngine:
             result.action = "failed"
             result.reason = "fetch failed: " + (fetch.stderr or "").strip()[:100]
             self._j("sync", "failed", {"action": "fetch", "error": result.reason}, repo=scan.repo)
+            return result
+
+        upstream_ref_after = gitops.run_git(
+            ["rev-parse", "--abbrev-ref", "@{u}"], cwd=path, timeout=15
+        )
+        if (
+            upstream_ref_after.returncode != 0
+            or upstream_ref_after.stdout_truncated
+            or upstream_ref_after.stdout.strip() != scan.upstream_ref
+        ):
+            result.action = "blocked"
+            result.reason = "upstream changed after scan; a fresh scan is required"
+            self._j("sync", "blocked", {"reason": result.reason}, repo=scan.repo)
             return result
 
         upstream_after = gitops.run_git(["rev-parse", "--verify", "@{u}"], cwd=path, timeout=15)
@@ -225,8 +253,14 @@ class SyncEngine:
         final_branch = gitops.run_git(["symbolic-ref", "--short", "HEAD"], cwd=path, timeout=15)
         final_remote = gitops.run_git(["remote", "get-url", "origin"], cwd=path, timeout=15)
         final_status = gitops.run_git(["status", "--porcelain"], cwd=path, timeout=20)
+        final_upstream_ref = gitops.run_git(
+            ["rev-parse", "--abbrev-ref", "@{u}"], cwd=path, timeout=15
+        )
         final_upstream = gitops.run_git(["rev-parse", "--verify", "@{u}"], cwd=path, timeout=15)
-        final_checks = (final_head, final_branch, final_remote, final_status, final_upstream)
+        final_checks = (
+            final_head, final_branch, final_remote, final_status,
+            final_upstream_ref, final_upstream,
+        )
         if any(item.returncode != 0 or item.stdout_truncated for item in final_checks):
             result.action = "blocked"
             result.reason = "repository state could not be revalidated immediately before push"
@@ -237,6 +271,7 @@ class SyncEngine:
             or final_branch.stdout.strip() != scan.branch
             or gitops.sanitize_remote_url(final_remote.stdout.strip()) != scan.remote_url
             or final_status.stdout.strip()
+            or final_upstream_ref.stdout.strip() != scan.upstream_ref
             or (scan.upstream_sha and final_upstream.stdout.strip() != scan.upstream_sha)
         ):
             result.action = "blocked"

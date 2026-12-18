@@ -19,6 +19,7 @@ class ScanResult:
     head_sha: str = ""
     remote_url: str = ""
     upstream_sha: str = ""
+    upstream_ref: str = ""
     dirty: bool = False
     modified: int = 0
     added: int = 0
@@ -59,6 +60,7 @@ class ScanResult:
             "head_sha": self.head_sha,
             "remote_url": self.remote_url,
             "upstream_sha": self.upstream_sha,
+            "upstream_ref": self.upstream_ref,
             "dirty": self.dirty,
             "modified": self.modified,
             "added": self.added,
@@ -435,8 +437,9 @@ class Scanner:
         r.files = self._file_commits(path, candidates)
 
         upstream = gitops.run_git(["rev-parse", "--abbrev-ref", "@{u}"], cwd=path, timeout=15)
-        r.has_upstream = upstream.returncode == 0
+        r.has_upstream = upstream.returncode == 0 and not upstream.stdout_truncated
         if r.has_upstream:
+            r.upstream_ref = upstream.stdout.strip()
             upstream_sha = gitops.run_git(["rev-parse", "--verify", "@{u}"], cwd=path, timeout=15)
             if upstream_sha.returncode == 0:
                 r.upstream_sha = upstream_sha.stdout.strip()
@@ -792,6 +795,10 @@ def validate_result(result, cfg):
             return False, "oversize files"
         if any(item.get("kind") == "oversize" for item in result.history_findings):
             return False, "oversize files in outgoing commit history"
+    if result.branch == "(detached)" or not result.branch:
+        return False, "detached HEAD cannot be synchronized automatically"
+    if result.has_upstream and result.upstream_ref != f"origin/{result.branch}":
+        return False, "upstream must match origin and the current branch"
     if result.has_upstream and result.ahead > 0 and not result.upstream_sha:
         return False, "outgoing history has no verified upstream"
     if gitops.is_github_url(result.remote_url) and result.permission != "PUSH":

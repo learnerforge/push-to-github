@@ -188,11 +188,12 @@ class LogicRegressionTests(unittest.TestCase):
         changed = "c" * 40
         with patch("urgithub_core.sync.gitops.run_git", side_effect=[
             ok(sha), ok("main"), ok("https://github.com/example/repo.git"), ok(""),
-            ok(""), ok(upstream), ok(""),
+            ok("origin/main"),
+            ok(""), ok("origin/main"), ok(upstream), ok(""),
             ok(sha), ok("main"), ok(""),
             ok("0 1"),
             ok(changed), ok("main"), ok("https://github.com/example/repo.git"),
-            ok(""), ok(upstream),
+            ok(""), ok("origin/main"), ok(upstream),
         ]):
             with patch.object(engine, "_push") as push:
                 result = engine._perform(

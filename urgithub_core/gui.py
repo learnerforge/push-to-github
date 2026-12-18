@@ -77,7 +77,7 @@ class ControlCenter:
         self._dash_values = {}
         self._settings_fields = []
         self._json_text = None
-        self._ui_queue = queue.Queue()
+        self._ui_queue = queue.Queue(maxsize=1000)
         self.root = root if root is not None else tk.Tk()
         self.root.title("URGithub")
         self.root.geometry("1120x740")
@@ -112,7 +112,8 @@ class ControlCenter:
             finally:
                 done.set()
 
-        self._ui(_dialog)
+        if not self._ui(_dialog):
+            return False
         done.wait(timeout=3600)
         return bool(result.get("ok"))
 
@@ -212,19 +213,31 @@ class ControlCenter:
         threading.Thread(target=fn, args=args, daemon=True).start()
 
     def _ui(self, fn, *args):
-        """Queue a call to run on the Tk main thread (thread-safe)."""
-        self._ui_queue.put((fn, args))
+        """Queue a call to the Tk thread without allowing unbounded growth."""
+        item = (fn, args)
+        if getattr(fn, "__name__", "") == "_append_log":
+            try:
+                self._ui_queue.put_nowait(item)
+                return True
+            except queue.Full:
+                return False
+        try:
+            self._ui_queue.put(item, timeout=0.25)
+            return True
+        except queue.Full:
+            return False
 
     def _pump(self):
-        try:
-            while True:
+        # Bound work per tick so a burst of log/status events cannot freeze Tk.
+        for _ in range(100):
+            try:
                 fn, args = self._ui_queue.get_nowait()
-                try:
-                    fn(*args)
-                except Exception:
-                    pass
-        except queue.Empty:
-            pass
+            except queue.Empty:
+                break
+            try:
+                fn(*args)
+            except Exception:
+                pass
         try:
             self.root.after(100, self._pump)
         except Exception:
@@ -260,10 +273,7 @@ class ControlCenter:
     # ------------------------------------------------------------- status
     @staticmethod
     def _last_outcome(journal):
-        try:
-            lines = journal.path.read_text(encoding="utf-8").strip().splitlines()
-        except OSError:
-            return None
+        lines = journal.tail_lines(max_bytes=131072, max_lines=1000)
         for line in reversed(lines):
             try:
                 record = json.loads(line)

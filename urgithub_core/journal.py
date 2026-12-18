@@ -38,3 +38,28 @@ class Journal:
         if detail:
             record["detail"] = detail
         self.write(record)
+
+    def tail_lines(self, max_bytes=131072, max_lines=1000):
+        """Read only a bounded tail of the JSONL journal."""
+        try:
+            byte_limit = max(1, int(max_bytes))
+            line_limit = max(1, int(max_lines))
+            with self.path.open("rb") as handle:
+                handle.seek(0, 2)
+                size = handle.tell()
+                start = max(0, size - byte_limit)
+                handle.seek(start)
+                data = handle.read(byte_limit)
+        except OSError:
+            return []
+
+        if start > 0:
+            boundary = data.find(b"\n")
+            if boundary < 0:
+                return []
+            data = data[boundary + 1:]
+        return [
+            line.decode("utf-8", errors="replace")
+            for line in data.splitlines()[-line_limit:]
+            if line.strip()
+        ]

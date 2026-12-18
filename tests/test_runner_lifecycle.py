@@ -8,6 +8,7 @@ from urgithub_core import runner
 class FakePaths:
     def __init__(self):
         self.run_lock = Path("unused-run.lock")
+        self.journal = Path("unused-journal.jsonl")
         self.base_location = Path(".")
 
     def ensure_all(self):

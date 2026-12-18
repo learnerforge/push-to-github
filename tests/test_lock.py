@@ -36,9 +36,9 @@ class RunLockTests(unittest.TestCase):
         self.path.write_text("{not-json", encoding="utf-8")
         contender = RunLock(self.path)
         self.assertTrue(contender.acquire())
+        contender.release()
         metadata = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual(metadata["pid"], os.getpid())
-        contender.release()
 
     def test_dead_pid_metadata_does_not_prevent_kernel_lock_acquisition(self):
         self.path.write_text(json.dumps({"pid": 2147483647}), encoding="utf-8")

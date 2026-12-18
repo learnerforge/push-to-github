@@ -33,6 +33,24 @@ class ShutdownTaskSafetyTests(unittest.TestCase):
         remove.assert_called_once()
         create.assert_not_called()
 
+    def test_legacy_shutdown_task_missing_is_treated_as_removed(self):
+        log = Mock()
+        missing = SimpleNamespace(
+            returncode=1,
+            stdout="",
+            stderr="ERROR: The system cannot find the file specified.",
+        )
+        with patch.object(scheduler, "_run_schtasks", return_value=missing):
+            result = scheduler._remove_shutdown_task(log)
+        self.assertEqual(result["rc"], 0)
+
+    def test_shutdown_task_access_denied_is_not_reported_as_removed(self):
+        log = Mock()
+        denied = SimpleNamespace(returncode=1, stdout="", stderr="Access is denied.")
+        with patch.object(scheduler, "_run_schtasks", return_value=denied):
+            result = scheduler._remove_shutdown_task(log)
+        self.assertEqual(result["rc"], 1)
+
     def test_install_refuses_windows_scheduler_on_other_platforms(self):
         cfg = Mock()
         log = Mock()

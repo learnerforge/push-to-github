@@ -168,14 +168,23 @@ class SyncEngine:
             result.reason = "repository state could not be verified after fast-forward"
             self._j("sync", "blocked", {"reason": result.reason}, repo=scan.repo)
             return result
+        result.after_sha = head_after_merge.stdout.strip()
+        if result.after_sha != scan.head_sha:
+            result.action = "skipped"
+            result.reason = "fast-forward pull completed; rescan required before push"
+            self._j(
+                "sync", "skipped",
+                {"reason": result.reason, "before": scan.head_sha, "after": result.after_sha},
+                repo=scan.repo,
+            )
+            return result
         if (
-            head_after_merge.stdout.strip() != scan.head_sha
-            or branch_after_merge.stdout.strip() != scan.branch
+            branch_after_merge.stdout.strip() != scan.branch
             or status_after_merge.stdout.strip()
         ):
             result.action = "skipped"
             result.reason = "repository changed during fetch; rescan required"
-            self._j("sync", "skipped", {"reason": result.reason}, repo=scan.repo)
+            self._j("sync", "skipped", {"reason": result.reason, "after": result.after_sha}, repo=scan.repo)
             return result
 
         counts = gitops.run_git(

@@ -174,11 +174,21 @@ def _remove_shutdown_task(log):
     name = task_name("shutdown")
     query = _run_schtasks(["/Query", "/TN", name])
     if query.returncode != 0:
-        log.info("No legacy shutdown task to remove")
-        return {"task": name, "rc": 0}
+        log.warning("Could not query legacy shutdown task %s; attempting deletion anyway", name)
     result = _run_schtasks(["/Delete", "/TN", name, "/F"])
-    log.info("Removed legacy shutdown task %s → rc=%s", name, result.returncode)
-    return {"task": name, "rc": result.returncode}
+    output = ((result.stdout or "") + "\\n" + (result.stderr or "")).lower()
+    missing = any(marker in output for marker in (
+        "cannot find the file specified",
+        "cannot find the task",
+        "does not exist",
+        "not found",
+    ))
+    rc = 0 if result.returncode == 0 or missing else result.returncode
+    if rc == 0:
+        log.info("Legacy shutdown task absent or removed: %s", name)
+    else:
+        log.error("Could not remove legacy shutdown task %s → rc=%s", name, rc)
+    return {"task": name, "rc": rc}
 
 
 def _create_shutdown(cfg, log):

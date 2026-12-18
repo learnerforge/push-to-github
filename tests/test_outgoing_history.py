@@ -125,6 +125,35 @@ class OutgoingHistoryTests(unittest.TestCase):
         ).stdout.strip()
         self.assertEqual(remote_sha, expected_sha)
 
+    def test_fast_forward_pull_is_reported_with_new_head_sha(self):
+        root = self.repo.parent
+        other = root / "other-clone"
+        git(root, "clone", str(self.remote), str(other))
+        git(other, "config", "user.name", "URGithub Test")
+        git(other, "config", "user.email", "urgithub-test@example.invalid")
+        with (other / "README.md").open("a", encoding="utf-8") as handle:
+            handle.write("remote update\n")
+        git(other, "add", "README.md")
+        git(other, "commit", "-m", "remote update")
+        git(other, "push", "origin", "main")
+        remote_head = git(other, "rev-parse", "HEAD")
+        git(self.repo, "fetch", "origin")
+
+        cfg = self.config()
+        scan = self.scanner(cfg).scan_repo(
+            "demo", {"path": str(self.repo), "status": "active"}
+        )
+        self.assertEqual(scan.ahead, 0)
+        self.assertGreater(scan.behind, 0)
+
+        engine = SyncEngine(cfg, journal=Mock(), log=Mock(), run_id="test", trigger="test")
+        result = engine.sync_repo(scan, {"path": str(self.repo), "auto_commit": False})
+
+        self.assertEqual(result.action, "skipped")
+        self.assertIn("fast-forward pull completed", result.reason)
+        self.assertEqual(result.after_sha, remote_head)
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), remote_head)
+
     def test_head_change_after_scan_blocks_push(self):
         with (self.repo / "README.md").open("a", encoding="utf-8") as handle:
             handle.write("first validated change\n")

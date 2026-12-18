@@ -44,7 +44,7 @@ URGithub's **core engine is cross-platform**.
 | Scan engine                 |       ✓       |       ✓      |       ✓      |
 | Validation                  |       ✓       |       ✓      |       ✓      |
 | Synchronization             |       ✓       |       ✓      |       ✓      |
-| Commit / push operations    |       ✓       |       ✓      |       ✓      |
+| Validated push (dirty auto-commit disabled) |       ✓       |       ✓      |       ✓      |
 | Registration wizard         |       ✓       |       ✓      |       ✓      |
 | Control Center GUI          |       ✓       |       ✓      |       ✓      |
 | File watcher                |       ✓       |       ✓      |       ✓      |
@@ -56,7 +56,7 @@ URGithub's **core engine is cross-platform**.
 
 ### Important distinction
 
-The **Git operations engine is cross-platform**, but operating-system integrations are not.
+The **core Git operations engine and automated tests are cross-platform**. The interactive GUI has not yet completed visual/runtime testing; operating-system integrations are not all portable.
 
 Windows-specific functionality includes:
 

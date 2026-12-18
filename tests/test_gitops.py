@@ -51,6 +51,20 @@ class GitOpsTests(unittest.TestCase):
             sanitize_remote_url("https://user:token@example.com/owner/repo?access_token=secret"),
             "https://example.com/owner/repo",
         )
+    def test_storage_url_removes_http_credentials_but_preserves_ssh_clone_syntax(self):
+        from urgithub_core.gitops import safe_remote_url_for_storage
+
+        self.assertEqual(
+            safe_remote_url_for_storage(
+                "https://user:token@example.com/owner/repo?access_token=secret"
+            ),
+            "https://example.com/owner/repo",
+        )
+        self.assertEqual(
+            safe_remote_url_for_storage("git@github.com:owner/repo.git"),
+            "git@github.com:owner/repo.git",
+        )
+
         self.assertEqual(
             sanitize_remote_url("git@github.com:owner/repo.git"),
             "github.com:owner/repo.git",

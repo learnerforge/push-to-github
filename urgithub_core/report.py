@@ -1,4 +1,6 @@
 import html
+
+from . import gitops
 import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
@@ -227,7 +229,7 @@ class Reporter:
         rows = []
         for e in events:
             kind, icon = icon_map.get(e.get("type", ""), ("", "•"))
-            link = f'<a class="tl-link" href="{_escape(e.get("url", ""))}">↗</a>' if e.get("url") else ""
+            link = f'<a class="tl-link" href="{_escape(gitops.sanitize_remote_url(e.get("url", "")))}">↗</a>' if e.get("url") else ""
             cls = f" tl-{kind}" if kind else ""
             rows.append(
                 f'<div class="tl-event{cls}">'
@@ -250,7 +252,7 @@ class Reporter:
         for r in sync_results:
             style, label = action_style.get(r.action, ("", r.action.upper()))
             entry = registry.get(r.repo, {}) if registry else {}
-            url = entry.get("url", "") if entry else ""
+            url = gitops.sanitize_remote_url(gitops.sanitize_remote_url(entry.get("url", ""))) if entry else ""
             rows = ""
             for f in r.changed:
                 cls = {"A": "file-a", "M": "file-m", "D": "file-d", "R": "file-r"}.get(f.get("status"), "")

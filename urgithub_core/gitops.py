@@ -138,6 +138,21 @@ def run_gh(args, timeout=60, max_output_bytes=DEFAULT_MAX_OUTPUT_BYTES):
 
 
 
+def safe_remote_url_for_storage(url):
+    """Remove URL credentials/query secrets while preserving cloneable SSH URLs."""
+    value = (url or "").strip()
+    if "://" not in value:
+        return value
+    from urllib.parse import urlsplit, urlunsplit
+    parsed = urlsplit(value)
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        host = parsed.hostname or ""
+        if parsed.port:
+            host = f"{host}:{parsed.port}"
+        return urlunsplit((parsed.scheme, host, parsed.path, "", ""))
+    return value
+
+
 def sanitize_remote_url(url):
     """Remove credentials from a remote URL before it enters logs or reports."""
     value = (url or "").strip()

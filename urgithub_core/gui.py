@@ -570,11 +570,11 @@ class ControlCenter:
         if not selected:
             self._log("Select a repository first.")
             return
-        url = selected[1].get("url", "")
+        url = gitops.sanitize_remote_url(selected[1].get("url", ""))
         if not url:
             self._log(f"No remote URL for {selected[0]}.")
             return
-        webbrowser.open(url)
+        webbrowser.open(url if url.startswith(("https://", "http://")) else "https://" + url.replace(":", "/", 1))
 
     def _repo_folder(self):
         selected = self._selected_repo()

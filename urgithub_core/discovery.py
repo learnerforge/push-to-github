@@ -147,7 +147,7 @@ class Discovery:
                     self._j("discover", "restored", repo=item.name)
                 url = gitops.run_git(["remote", "get-url", "origin"], cwd=item, timeout=15)
                 if url.returncode == 0:
-                    entry["url"] = url.stdout.strip().removesuffix(".git")
+                    entry["url"] = gitops.safe_remote_url_for_storage(url.stdout.strip()).removesuffix(".git")
 
     def _origin_info(self, item):
         """Return (repo name from the origin remote, origin url sans .git)."""
@@ -155,7 +155,8 @@ class Discovery:
         if url.returncode != 0:
             return "", ""
         raw = url.stdout.strip()
-        return _repo_name(raw), raw.removesuffix(".git")
+        safe_url = gitops.safe_remote_url_for_storage(raw)
+        return _repo_name(raw), safe_url.removesuffix(".git")
 
     def _adopt_or_create(self, item):
         """A folder not in the registry is either a brand-new repo or the local
@@ -396,7 +397,7 @@ class Discovery:
                 "[%s] could not update origin remote to %s (%s)",
                 new_name, new_url, f"exit code {set_remote.returncode}",
             )
-        entry["url"] = new_url.removesuffix(".git")
+        entry["url"] = gitops.safe_remote_url_for_storage(new_url).removesuffix(".git")
         self.registry.remove(old_name)
         entry["path"] = str(target)
         entry["url"] = safe_url.removesuffix(".git")
@@ -484,7 +485,7 @@ class Discovery:
         except (OSError, ValueError):
             self.log.error("[%s] clone refused: target is outside managed workspace", name)
             return
-        safe_url = gitops.sanitize_remote_url(url)
+        safe_url = gitops.safe_remote_url_for_storage(url)
         self.log.info("[%s] cloning missing repo from %s", name, safe_url)
         self._j("clone", "started", {"url": safe_url}, repo=name)
         if self.owner:

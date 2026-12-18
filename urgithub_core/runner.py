@@ -64,7 +64,7 @@ def _sync_events(results, registry=None):
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     for r in results:
         entry = registry.get(r.repo, {}) if registry else {}
-        url = entry.get("url", "")
+        url = gitops.sanitize_remote_url(entry.get("url", ""))
         if r.action == "pushed":
             events.append({
                 "type": "pushed",

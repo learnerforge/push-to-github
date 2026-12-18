@@ -60,7 +60,7 @@ class OutgoingHistoryTests(unittest.TestCase):
         }
 
     def scanner(self, cfg=None):
-        return Scanner(cfg or self.config(), journal=None, log=None, run_id="test", trigger="test")
+        return Scanner(cfg or self.config(), journal=Mock(), log=Mock(), run_id="test", trigger="test")
 
     def test_secret_in_intermediate_commit_is_found_even_if_later_deleted(self):
         (self.repo / "credential.txt").write_text(

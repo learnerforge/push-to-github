@@ -189,9 +189,12 @@ def run_trigger(trigger, interactive=None):
         log.info("Skipped [%s] — lock held by another run", trigger)
         return 0
 
-    run_id = journal.open_run(trigger)
-    log.info("Run started [%s] run_id=%s", trigger, run_id)
+    run_id = None
+    outcome = "failed"
     try:
+        run_id = journal.open_run(trigger)
+        log.info("Run started [%s] run_id=%s", trigger, run_id)
+
         git_ok, gh_ok, base_ok = _light_env_check(paths, require_gh=trigger != "shutdown")
         if not (git_ok and gh_ok and base_ok):
             _journal_phase(log, journal, run_id, trigger, "env-check", "env_fail",
@@ -206,12 +209,16 @@ def run_trigger(trigger, interactive=None):
         if interactive is None:
             interactive = trigger in INTERACTIVE_TRIGGERS
         outcome = _run_pipeline(log, journal, run_id, trigger, paths, cfg, interactive)
-
-        journal.close_run(run_id, trigger, outcome)
-        log.info("Run finished [%s] run_id=%s outcome=%s", trigger, run_id, outcome)
         return 0
     finally:
-        lock.release()
+        try:
+            if run_id is not None:
+                journal.close_run(run_id, trigger, outcome)
+                log.info("Run finished [%s] run_id=%s outcome=%s", trigger, run_id, outcome)
+        except Exception as exc:
+            log.exception("Could not close journal run [%s]: %s", run_id, exc)
+        finally:
+            lock.release()
 
 
 def run_operation(flag):

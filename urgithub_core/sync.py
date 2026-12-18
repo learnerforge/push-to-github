@@ -191,21 +191,21 @@ class SyncEngine:
     # -- Quick push (shutdown) ------------------------------------------
 
     def quick_push(self, name, entry, timeout_seconds):
-        path = Path(entry.get("path", ""))
-        result = SyncResult(name)
-        result.before_sha = _short(gitops.run_git(["rev-parse", "HEAD"], cwd=path, timeout=15).stdout)
-        if not (path / ".git").exists():
-            result.action = "skipped"
-            result.reason = "not a git repo"
-            return result
-        self._j("quick_push", "started", repo=name)
-        push = gitops.run_git(["push", "origin", "HEAD"], cwd=path, timeout=timeout_seconds)
-        if push.returncode == 0:
-            result.action = "pushed"
-            result.after_sha = _short(gitops.run_git(["rev-parse", "HEAD"], cwd=path, timeout=15).stdout)
-            self._j("quick_push", "pushed", {"before": result.before_sha, "after": result.after_sha}, repo=name)
-        else:
-            result.action = "failed"
-            result.reason = (push.stderr or "").strip()[:120]
-            self._j("quick_push", "failed", {"error": result.reason}, repo=name)
+        """Legacy shutdown hook: deliberately disabled until it can validate.
+
+        A registry entry and a short timeout are not authorization to publish
+        HEAD. The safe shutdown path currently records a skip; a future version
+        may push only an exact commit covered by a fresh, complete scan.
+        """
+        result = SyncResult(
+            name,
+            action="skipped",
+            reason="shutdown push skipped: fresh security validation is not available",
+        )
+        self._j(
+            "quick_push",
+            "skipped",
+            {"reason": result.reason, "timeout_seconds": int(timeout_seconds)},
+            repo=name,
+        )
         return result

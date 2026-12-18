@@ -14,7 +14,7 @@ class ShutdownSafetyTests(unittest.TestCase):
             (repo / ".git").mkdir()
 
             engine = SyncEngine(
-                cfg=Mock(),
+                cfg={},
                 journal=Mock(),
                 log=Mock(),
                 run_id="test-run",

@@ -10,25 +10,30 @@ from .paths import Paths
 
 HOME_CONFIG_DIR = Path.home() / ".urgithub"
 LOCATOR_FILE = HOME_CONFIG_DIR / "base.txt"
+MAX_CONFIG_BYTES = 1024 * 1024
 
 
 class ConfigLoadError(RuntimeError):
     pass
 
 
-def _backup_corrupt(path):
+def _backup_corrupt(path, max_copy_bytes=MAX_CONFIG_BYTES * 2):
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     backup = path.with_name(f"{path.name}.corrupt-{stamp}")
     try:
+        if path.stat().st_size > max_copy_bytes:
+            return "original preserved; backup skipped because file exceeds recovery-copy budget"
         shutil.copy2(path, backup)
         return str(backup)
     except OSError:
         return "backup failed; original file was left untouched"
 
 
-def _atomic_write_json(path, data):
+def _atomic_write_json(path, data, max_bytes=MAX_CONFIG_BYTES):
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(data, indent=2, ensure_ascii=False)
+    if len(payload.encode("utf-8")) > max_bytes:
+        raise ValueError(f"state file exceeds {max_bytes} byte limit")
     fd, temp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
@@ -187,6 +192,8 @@ class Config:
         if not cfg_path.exists():
             return cls({}, base_location=base)
         try:
+            if cfg_path.stat().st_size > MAX_CONFIG_BYTES:
+                raise ValueError(f"configuration exceeds {MAX_CONFIG_BYTES} byte limit")
             raw = json.loads(cfg_path.read_text(encoding="utf-8"))
             if not isinstance(raw, dict):
                 raise ValueError("configuration root must be a JSON object")
@@ -203,7 +210,7 @@ class Config:
                 if isinstance(raw.get("triggers"), dict):
                     raw["triggers"]["shutdown"] = False
         except (json.JSONDecodeError, OSError, ValueError) as exc:
-            backup = _backup_corrupt(cfg_path)
+            backup = _backup_corrupt(cfg_path, MAX_CONFIG_BYTES * 2)
             cfg = cls({}, base_location=base)
             cfg.load_error = (
                 f"Configuration is unreadable ({exc}). Original preserved; recovery copy: {backup}"
@@ -216,7 +223,7 @@ class Config:
             raise ConfigLoadError(self.load_error)
         self._data["base_location"] = str(self.paths.base_location)
         self.paths.ensure_all()
-        _atomic_write_json(self.paths.config, self._data)
+        _atomic_write_json(self.paths.config, self._data, MAX_CONFIG_BYTES)
 
     def register(self, snapshot):
         self._data["registered"] = True

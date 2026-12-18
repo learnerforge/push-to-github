@@ -6,23 +6,30 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
+MAX_REGISTRY_BYTES = 8 * 1024 * 1024
+
+
 class RegistryLoadError(RuntimeError):
     pass
 
 
-def _backup_corrupt(path):
+def _backup_corrupt(path, max_copy_bytes=MAX_REGISTRY_BYTES * 2):
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     backup = path.with_name(f"{path.name}.corrupt-{stamp}")
     try:
+        if path.stat().st_size > max_copy_bytes:
+            return "original preserved; backup skipped because file exceeds recovery-copy budget"
         shutil.copy2(path, backup)
         return str(backup)
     except OSError:
         return "backup failed; original file was left untouched"
 
 
-def _atomic_write_json(path, data):
+def _atomic_write_json(path, data, max_bytes=MAX_REGISTRY_BYTES):
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(data, indent=2, ensure_ascii=False)
+    if len(payload.encode("utf-8")) > max_bytes:
+        raise ValueError(f"state file exceeds {max_bytes} byte limit")
     fd, temp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
@@ -59,11 +66,13 @@ class Registry:
         if not self.path.exists():
             return self
         try:
+            if self.path.stat().st_size > MAX_REGISTRY_BYTES:
+                raise ValueError(f"registry exceeds {MAX_REGISTRY_BYTES} byte limit")
             data = json.loads(self.path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
                 raise ValueError("registry root must be a JSON object")
         except (json.JSONDecodeError, OSError, ValueError) as exc:
-            backup = _backup_corrupt(self.path)
+            backup = _backup_corrupt(self.path, MAX_REGISTRY_BYTES * 2)
             self.load_error = (
                 f"Registry is unreadable ({exc}). Original preserved; recovery copy: {backup}"
             )
@@ -77,7 +86,7 @@ class Registry:
 
     def save(self):
         self.ensure_valid()
-        _atomic_write_json(self.path, self._data)
+        _atomic_write_json(self.path, self._data, MAX_REGISTRY_BYTES)
 
     def get(self, name, default=None):
         self.ensure_valid()

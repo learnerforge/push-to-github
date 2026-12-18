@@ -195,14 +195,46 @@ class Scanner:
         self.run_id = run_id
         self.trigger = trigger
         self.interactive = interactive
+        self.invalid_content_patterns = []
+
         self.owner = self.cfg.get("github_owner", "auto")
         if self.owner == "auto":
-            self.owner = self.cfg.get("environment_snapshot", {}).get("github", {}).get("login", "")
-        self.security = self.cfg.get("security", {})
-        self.patterns = self.security.get("patterns", [])
-        configured_content_patterns = self.security.get("content_patterns", [])
+            environment = self.cfg.get("environment_snapshot", {})
+            github = environment.get("github", {}) if isinstance(environment, dict) else {}
+            self.owner = github.get("login", "") if isinstance(github, dict) else ""
+
+        security = self.cfg.get("security", {})
+        if not isinstance(security, dict):
+            self.invalid_content_patterns.append("security must be an object")
+            security = {}
+        self.security = security
+
+        configured_name_patterns = security.get("patterns", [])
+        if isinstance(configured_name_patterns, list) and all(
+            isinstance(pattern, str) for pattern in configured_name_patterns
+        ):
+            self.patterns = configured_name_patterns
+        else:
+            self.patterns = []
+            self.invalid_content_patterns.append("patterns must be a list of strings")
+
+        configured_allow_files = security.get("allow_files", [])
+        if isinstance(configured_allow_files, list) and all(
+            isinstance(pattern, str) for pattern in configured_allow_files
+        ):
+            self.allow_files = configured_allow_files
+        else:
+            self.allow_files = []
+            self.invalid_content_patterns.append("allow_files must be a list of strings")
+        self.broad_allow_patterns = [
+            pattern for pattern in self.allow_files
+            if pattern in ("*", "**", "**/*")
+            or pattern.count("*") >= 2
+            or (pattern.startswith("*.") and len(pattern) <= 7)
+        ]
+
+        configured_content_patterns = security.get("content_patterns", [])
         self.content_patterns = []
-        self.invalid_content_patterns = []
         if not isinstance(configured_content_patterns, list):
             self.invalid_content_patterns.append("content_patterns must be a list")
             configured_content_patterns = []
@@ -216,13 +248,38 @@ class Scanner:
                 self.invalid_content_patterns.append(str(pattern)[:80])
             else:
                 self.content_patterns.append(pattern)
-        self.allow_files = self.security.get("allow_files", [])
-        self.max_scan_bytes = max(1, int(self.security.get("max_scan_bytes", 1048576)))
-        self.max_total_scan_bytes = max(
-            1, int(self.security.get("max_total_scan_bytes", 64 * 1024 * 1024))
+
+        def positive_int(value, default, label):
+            try:
+                parsed = int(value)
+                if parsed <= 0:
+                    raise ValueError("must be positive")
+                return parsed
+            except (TypeError, ValueError):
+                self.invalid_content_patterns.append(f"{label} must be a positive integer")
+                return default
+
+        self.max_scan_bytes = positive_int(
+            security.get("max_scan_bytes", 1048576), 1048576, "max_scan_bytes"
+        )
+        self.max_total_scan_bytes = positive_int(
+            security.get("max_total_scan_bytes", 64 * 1024 * 1024),
+            64 * 1024 * 1024,
+            "max_total_scan_bytes",
         )
         self.max_scan_files = MAX_CANDIDATE_FILES
-        self.limits = self.cfg.get("limits", {})
+
+        limits = self.cfg.get("limits", {})
+        if not isinstance(limits, dict):
+            self.invalid_content_patterns.append("limits must be an object")
+            limits = {}
+        self.limits = limits
+        self.max_file_bytes = positive_int(
+            limits.get("max_file_mb", 100), 100, "max_file_mb"
+        ) * 1024 * 1024
+        self.warn_file_bytes = positive_int(
+            limits.get("warn_file_mb", 50), 50, "warn_file_mb"
+        ) * 1024 * 1024
 
     def _j(self, phase, outcome, detail=None, repo=None):
         record = {
@@ -262,7 +319,12 @@ class Scanner:
         r = ScanResult(name)
         if self.invalid_content_patterns:
             r.scan_complete = False
-            r.scan_warnings.append("invalid content regex configuration")
+            r.scan_warnings.append("invalid security scanner configuration")
+        if self.broad_allow_patterns:
+            r.scan_warnings.append(
+                "broad allowlist patterns exclude files from security scanning: "
+                + ", ".join(self.broad_allow_patterns[:10])
+            )
 
         chk = gitops.run_git(["rev-parse", "--git-dir"], cwd=path, timeout=15)
         if chk.returncode != 0:
@@ -430,7 +492,7 @@ class Scanner:
         max_commits = 1000
         max_files = 5000
         max_total_bytes = 64 * 1024 * 1024
-        max_file_bytes = int(self.limits.get("max_file_mb", 100)) * 1024 * 1024
+        max_file_bytes = self.max_file_bytes
         byte_cap = max(1, self.max_scan_bytes)
 
         commits = gitops.run_git(

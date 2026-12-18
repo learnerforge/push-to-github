@@ -35,6 +35,43 @@ class ContentScanLimitTests(unittest.TestCase):
         self.assertFalse(unreadable)
         self.assertFalse(binary)
 
+    def test_broad_allowlist_patterns_are_reported(self):
+        scanner = Scanner(
+            {
+                "security": {
+                    "patterns": [],
+                    "content_patterns": [],
+                    "allow_files": ["*", "*.txt"],
+                    "max_scan_bytes": 100,
+                },
+                "limits": {},
+            },
+            journal=Mock(),
+            log=Mock(),
+            run_id="test",
+            trigger="test",
+        )
+        self.assertEqual(scanner.broad_allow_patterns, ["*", "*.txt"])
+
+    def test_invalid_scan_limits_mark_scanner_configuration_invalid(self):
+        scanner = Scanner(
+            {
+                "security": {
+                    "patterns": [],
+                    "content_patterns": [],
+                    "allow_files": [],
+                    "max_scan_bytes": -1,
+                },
+                "limits": {"max_file_mb": "not-a-number"},
+            },
+            journal=Mock(),
+            log=Mock(),
+            run_id="test",
+            trigger="test",
+        )
+        self.assertTrue(scanner.invalid_content_patterns)
+        self.assertEqual(scanner.max_scan_bytes, 1048576)
+
     def test_total_repository_scan_budget_is_enforced(self):
         with tempfile.TemporaryDirectory() as temp:
             repo = Path(temp) / "repo"
